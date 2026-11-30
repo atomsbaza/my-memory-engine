@@ -124,10 +124,13 @@ func RenderContext(recs []store.Record, o ContextOptions) (string, []store.Recor
 		if err := ValidateAsOf(o.AsOf); err != nil {
 			return "", nil, err
 		}
-		recs = FilterAsOf(recs, o.AsOf, false)
 	}
 	if o.PackMode == "knapsack" {
 		return renderContextKnapsack(recs, o)
+	}
+	filtered := recs
+	if o.AsOf != "" {
+		filtered = FilterAsOf(recs, o.AsOf, false)
 	}
 	b := &contextBuilder{budgets: o.budgets(), total: 0}
 	b.total = b.budgets["total"]
@@ -140,8 +143,8 @@ func RenderContext(recs []store.Record, o ContextOptions) (string, []store.Recor
 		return r.Status == "active"
 	}
 
-	rules := recs[:0:0]
-	for _, r := range recs {
+	rules := filtered[:0:0]
+	for _, r := range filtered {
 		if r.Layer == "rule" && isLive(r) && r.Sensitivity != "quarantine" {
 			rules = append(rules, r)
 		}
@@ -158,7 +161,7 @@ func RenderContext(recs []store.Record, o ContextOptions) (string, []store.Recor
 	if strings.HasPrefix(o.Scope, "project:") {
 		name := strings.SplitN(o.Scope, ":", 2)[1]
 		var projs []store.Record
-		for _, r := range recs {
+		for _, r := range filtered {
 			if r.Layer == "project" && isLive(r) && r.Sensitivity != "quarantine" {
 				projs = append(projs, r)
 			}
@@ -221,8 +224,8 @@ func RenderContext(recs []store.Record, o ContextOptions) (string, []store.Recor
 		}
 	}
 
-	know := recs[:0:0]
-	for _, r := range recs {
+	know := filtered[:0:0]
+	for _, r := range filtered {
 		if r.Layer != "knowledge" || !isLive(r) || r.Sensitivity == "quarantine" {
 			continue
 		}

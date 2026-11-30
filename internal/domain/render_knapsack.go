@@ -28,6 +28,10 @@ func renderContextKnapsack(recs []store.Record, o ContextOptions) (string, []sto
 	if rc, ok := b.budgets["rules"]; ok && rc > 0 && rc < stickyCap {
 		stickyCap = rc
 	}
+	filtered := recs
+	if o.AsOf != "" {
+		filtered = FilterAsOf(recs, o.AsOf, false)
+	}
 	isLive := func(r store.Record) bool {
 		if o.AsOf != "" {
 			return r.Status == "active" || r.Status == "superseded"
@@ -36,7 +40,7 @@ func renderContextKnapsack(recs []store.Record, o ContextOptions) (string, []sto
 	}
 
 	var rules []store.Record
-	for _, r := range recs {
+	for _, r := range filtered {
 		if r.Layer == "rule" && isLive(r) && r.Sensitivity != "quarantine" {
 			rules = append(rules, r)
 		}
@@ -57,7 +61,7 @@ func renderContextKnapsack(recs []store.Record, o ContextOptions) (string, []sto
 	}
 	var working []store.Record
 	if strings.HasPrefix(o.Scope, "project:") {
-		for _, r := range recs {
+		for _, r := range filtered {
 			if r.Layer == "project" && isLive(r) && r.Sensitivity != "quarantine" && r.Scope == o.Scope {
 				working = append(working, r)
 			}

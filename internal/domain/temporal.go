@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/atomsbaza/my-memory-engine/internal/store"
@@ -19,6 +20,21 @@ func ValidateAsOf(asOf string) error {
 		return fmt.Errorf("--as-of วันที่ไม่ถูกต้อง %q: %w", asOf, err)
 	}
 	return nil
+}
+
+// isExpiredOn reports whether expires (normalized YYYY-MM-DD) is strictly before asOf.
+func isExpiredOn(expires, asOf string) bool {
+	exp := strings.ToLower(strings.TrimSpace(expires))
+	if exp == "" || exp == "none" || exp == "null" {
+		return false
+	}
+	if len(exp) != 10 {
+		return false
+	}
+	if _, err := time.Parse("2006-01-02", exp); err != nil {
+		return false
+	}
+	return exp < asOf
 }
 
 // FilterAsOf returns records valid at point-in-time asOf (YYYY-MM-DD) using
@@ -64,7 +80,7 @@ func FilterAsOf(recs []store.Record, asOf string, includeInactive bool) []store.
 		if end != "" && end <= asOf {
 			continue
 		}
-		if r.Expires != "" && r.Expires != "none" && r.Expires < asOf {
+		if isExpiredOn(r.Expires, asOf) {
 			continue
 		}
 		out = append(out, r)
@@ -77,5 +93,5 @@ func ExpiredAsOf(r store.Record, asOf string) bool {
 	if asOf == "" {
 		return Expired(r)
 	}
-	return r.Expires != "" && r.Expires != "none" && r.Expires < asOf
+	return isExpiredOn(r.Expires, asOf)
 }

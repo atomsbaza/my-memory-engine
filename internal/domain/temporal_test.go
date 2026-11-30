@@ -68,4 +68,38 @@ func TestValidAsOfAndFilterAsOf(t *testing.T) {
 	if _, err := SelectFrom(recs, SelectOptions{AsOf: "bad-date"}); err == nil {
 		t.Fatalf("expected error from SelectFrom on invalid AsOf")
 	}
+
+	// Superseded record WITHOUT valid_to uses superseded_by target's valid_from,
+	// even inside RenderContext (must not be dropped by double-filtering).
+	// Also unnormalized relative Expires ("+21d") must not be treated as expired.
+	fallbackRecs := []store.Record{
+		{
+			ID: "decision.aaaa1111", Layer: "decision", Scope: "global", Status: "superseded",
+			Created: "2026-10-01", Decay: 1.0, Uses: 3, Expires: "+21d",
+			Body: "Use legacy cache",
+			Front: codec.Frontmatter{
+				"title":         "Legacy Cache",
+				"confidence":    0.95,
+				"superseded_by": "decision.bbbb2222",
+			},
+		},
+		{
+			ID: "decision.bbbb2222", Layer: "decision", Scope: "global", Status: "active",
+			Created: "2026-11-01", Decay: 1.0, Uses: 3,
+			Body: "Use modern cache",
+			Front: codec.Frontmatter{
+				"title":      "Modern Cache",
+				"confidence": 0.95,
+				"valid_from": "2026-11-01",
+				"supersedes": "decision.aaaa1111",
+			},
+		},
+	}
+	_, touched, err := RenderContext(fallbackRecs, ContextOptions{Scope: "global", Query: "legacy cache", AsOf: "2026-10-15"})
+	if err != nil {
+		t.Fatalf("RenderContext fallback: %v", err)
+	}
+	if len(touched) != 1 || touched[0].ID != "decision.aaaa1111" {
+		t.Fatalf("RenderContext superseded_by fallback expected decision.aaaa1111, got %+v", touched)
+	}
 }

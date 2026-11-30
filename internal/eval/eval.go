@@ -396,7 +396,7 @@ func Run(root string, o Options) (Result, error) {
 			es[e] = true
 		}
 		picked, perr := domain.PickForQuery(recs, domain.RetrievalOptions{
-			Query: p.Query, Threshold: 5.0, Limit: 5, Scoring: &sc, FTS: fts,
+			Query: p.Query, AsOf: p.AsOf, Threshold: 5.0, Limit: 5, Scoring: &sc, FTS: fts,
 			Dense: o.Dense, Indexed: fts != nil,
 		})
 		if perr != nil {
