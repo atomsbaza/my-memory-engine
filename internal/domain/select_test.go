@@ -228,7 +228,7 @@ func TestSelectRRFReorders(t *testing.T) {
 	}
 
 	// Fusion arithmetic probe: the exact RRF sums.
-	rrf := rrfBreakdown([]string{"lesson.r2"}, nil, nil, []string{"lesson.r1", "lesson.r2"})
+	rrf := rrfBreakdown([]string{"lesson.r2"}, nil, nil, nil, []string{"lesson.r1", "lesson.r2"})
 	if !floatEq(rrf["lesson.r2"], 1.0/(60+1)+6.0/(60+2)) ||
 		!floatEq(rrf["lesson.r1"], 6.0/(60+1)) {
 		t.Fatalf("rrf breakdown = %v", rrf)
@@ -236,14 +236,14 @@ func TestSelectRRFReorders(t *testing.T) {
 
 	// Off-mode identity: a nil dense list contributes exactly zero — the
 	// sums above are the pre-embedding arithmetic unchanged.
-	rrfNil := rrfBreakdown([]string{"lesson.r2"}, nil, nil, []string{"lesson.r1", "lesson.r2"})
+	rrfNil := rrfBreakdown([]string{"lesson.r2"}, nil, nil, nil, []string{"lesson.r1", "lesson.r2"})
 	if !floatEq(rrfNil["lesson.r2"], rrf["lesson.r2"]) || !floatEq(rrfNil["lesson.r1"], rrf["lesson.r1"]) {
 		t.Fatalf("nil dense changed the fusion: %v vs %v", rrfNil, rrf)
 	}
 
 	// Dense stream arithmetic: a dense-only rank 1 for r1 lifts it over r2
 	// (r1 = 1.2/61 + 6/62 > r2 = 1/61 + 6/61 — scored rank 2 vs 1).
-	rrfD := rrfBreakdown([]string{"lesson.r2"}, nil, []string{"lesson.r1"}, []string{"lesson.r2", "lesson.r1"})
+	rrfD := rrfBreakdown([]string{"lesson.r2"}, nil, []string{"lesson.r1"}, nil, []string{"lesson.r2", "lesson.r1"})
 	if !floatEq(rrfD["lesson.r1"], 1.2/(60+1)+6.0/(60+2)) ||
 		!floatEq(rrfD["lesson.r2"], 1.0/(60+1)+6.0/(60+1)) ||
 		!(rrfD["lesson.r1"] > rrfD["lesson.r2"]) {

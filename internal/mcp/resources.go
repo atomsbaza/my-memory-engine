@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/atomsbaza/my-memory-engine/internal/domain"
 	"github.com/atomsbaza/my-memory-engine/internal/ext"
 	"github.com/atomsbaza/my-memory-engine/internal/store"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -37,7 +38,7 @@ const (
 	RulesURI           = "memory://rules"
 	StatsURI           = "memory://stats"
 	RecordURITemplate   = "memory://record/{id}"
-	ContextURITemplate  = "memory://context{?q,scope,budget}"
+	ContextURITemplate  = "memory://context{?q,scope,budget,as_of}"
 	ExternalURITemplate = "memory://external{?q,vault,limit}"
 
 	// BootstrapPrompt is the single served prompt name.
@@ -85,7 +86,7 @@ func (s *server) addResources(sv *mcpsdk.Server) {
 		Name:        "context",
 		Title:       "Context pack",
 		MIMEType:    "text/markdown",
-		Description: "Budgeted context pack (RenderContext) with a provenance header of the included record ids. q=query, scope=scope, budget=chars (default 20000, clamped 500..20000).",
+		Description: "Budgeted context pack (RenderContext) with a provenance header of the included record ids. q=query, scope=scope, budget=chars (default 20000, clamped 500..20000), as_of=YYYY-MM-DD.",
 	}, s.handleContextResource)
 
 	sv.AddResourceTemplate(&mcpsdk.ResourceTemplate{
@@ -212,8 +213,12 @@ func (s *server) handleContextResource(_ context.Context, req *mcpsdk.ReadResour
 	}
 	scope := q.Get("scope")
 	query := q.Get("q")
+	asOf := strings.TrimSpace(q.Get("as_of"))
+	if err := domain.ValidateAsOf(asOf); err != nil {
+		return nil, fmt.Errorf("%s: %w", uri, err)
+	}
 
-	text, touched, err := s.contextText(scope, query, budget)
+	text, touched, err := s.contextText(scope, query, budget, asOf)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", uri, err)
 	}
@@ -286,7 +291,7 @@ func (s *server) handleBootstrapPrompt(_ context.Context, req *mcpsdk.GetPromptR
 	scope := req.Params.Arguments["scope"]
 	query := req.Params.Arguments["query"]
 
-	text, touched, err := s.contextText(scope, query, 0)
+	text, touched, err := s.contextText(scope, query, 0, "")
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", BootstrapPrompt, err)
 	}

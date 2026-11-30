@@ -27,6 +27,7 @@ func cmdContext(e *Env, c command, argv []string) int {
 	query := fs.String("query", "", "คำค้น")
 	budget := fs.Int("budget", 0, "budget chars รวม")
 	pack := fs.String("pack", "", "โหมดจัดสรรงบ (default | knapsack)")
+	asOf := fs.String("as-of", "", "กรองตามเวลา ณ วันที่ YYYY-MM-DD")
 	withExternal := fs.Bool("with-external", false, "แทรก external vault pointers เข้าไปในงบที่เหลือ")
 	noTouch := fs.Bool("no-touch", false, "ไม่ต้อง bump last_used")
 	quiet := fs.Bool("quiet", false, "ไม่ต้องรายงานว่า touch กี่ record")
@@ -34,6 +35,9 @@ func cmdContext(e *Env, c command, argv []string) int {
 		return code
 	}
 
+	if err := domain.ValidateAsOf(*asOf); err != nil {
+		return e.fail(err)
+	}
 	root, err := e.root()
 	if err != nil {
 		return e.fail(err)
@@ -43,7 +47,7 @@ func cmdContext(e *Env, c command, argv []string) int {
 		scopeVal = "project:" + *project
 	}
 
-	text, touched, err := e.contextText(root, contextRequest{Scope: scopeVal, Query: *query, Budget: *budget, PackMode: *pack, WithExternal: *withExternal})
+	text, touched, err := e.contextText(root, contextRequest{Scope: scopeVal, Query: *query, Budget: *budget, PackMode: *pack, AsOf: *asOf, WithExternal: *withExternal})
 	if err != nil {
 		return e.fail(err)
 	}
@@ -92,6 +96,7 @@ func cmdSearch(e *Env, c command, argv []string) int {
 	var layers stringsFlag
 	fs.Var(&layers, "layer", "กรอง layer (ซ้ำได้)")
 	limit := fs.Int("limit", 8, "จำนวนผลลัพธ์")
+	asOf := fs.String("as-of", "", "กรองตามเวลา ณ วันที่ YYYY-MM-DD")
 	all := fs.Bool("all", false, "รวม superseded/archived และ quarantine ด้วย")
 	scores := fs.Bool("scores", false, "แสดง score ของแต่ละผล")
 	args, code, stop := e.parseArgs(c, fs, argv)
@@ -102,6 +107,9 @@ func cmdSearch(e *Env, c command, argv []string) int {
 		return code
 	}
 	query := args[0]
+	if err := domain.ValidateAsOf(*asOf); err != nil {
+		return e.fail(err)
+	}
 
 	root, err := e.root()
 	if err != nil {
@@ -136,6 +144,7 @@ func cmdSearch(e *Env, c command, argv []string) int {
 		Layers:            layers,
 		Query:             query,
 		Limit:             *limit,
+		AsOf:              *asOf,
 		IncludeInactive:   *all,
 		IncludeQuarantine: *all,
 		Scoring:           &scoring,
@@ -167,6 +176,9 @@ func cmdSearch(e *Env, c command, argv []string) int {
 			line := fmt.Sprintf("    score=%.4f", domain.Score(r, query, *scope, scoring))
 			if dense != nil {
 				line += fmt.Sprintf("  dense_rank=%d", bd.Ranks[r.ID].Dense)
+			}
+			if bd.Ranks[r.ID].Graph > 0 {
+				line += fmt.Sprintf("  graph_rank=%d", bd.Ranks[r.ID].Graph)
 			}
 			fmt.Fprintln(e.Stdout, line)
 		}

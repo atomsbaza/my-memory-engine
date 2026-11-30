@@ -514,3 +514,40 @@ func TestEvalUpdateStaleSurfacedFails(t *testing.T) {
 		t.Fatalf("recall math changed: recall %v mrr %v", res.Metrics.Recall5, res.Metrics.MRR)
 	}
 }
+
+func TestEvalTemporalPairs(t *testing.T) {
+	root := copyEvalHome(t)
+	oldRec := "---\nid: lesson.99990001\nlayer: lesson\nscope: global\nstatus: superseded\nsensitivity: internal\nconfidence: 0.95\ndecay: 1.0\nuses: 5\ntags: [redis, cluster, caching]\ncreated: 2026-11-25\nvalid_from: 2026-11-25\nvalid_to: 2026-11-28\nsuperseded_by: lesson.99990002\nsource: test\ntitle: Legacy Redis Cache\n---\n\nUse redis sentinel cluster for caching.\n"
+	newRec := "---\nid: lesson.99990002\nlayer: lesson\nscope: global\nstatus: active\nsensitivity: internal\nconfidence: 0.95\ncreated: 2026-11-28\nvalid_from: 2026-11-28\nsupersedes: lesson.99990001\nsource: test\ntitle: Modern Valkey Cache\n---\n\nUse valkey cluster for redis caching.\n"
+	if err := os.WriteFile(filepath.Join(root, "lessons", "old-redis.md"), []byte(oldRec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "lessons", "new-valkey.md"), []byte(newRec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rebuildIndex(t, root)
+	if _, err := Run(root, Options{SaveBaseline: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	golden := filepath.Join(root, "eval", "golden.jsonl")
+	f, err := os.OpenFile(golden, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("{\"query\": \"redis cluster caching\", \"expect\": [\"lesson.99990001\"], \"stale\": [\"lesson.99990002\"], \"kind\": \"temporal\", \"as_of\": \"2026-11-26\", \"origin\": \"authored\"}\n"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	res, err := Run(root, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Verdict != "PASS" {
+		t.Fatalf("verdict = %q, fails = %v", res.Verdict, res.Fails)
+	}
+	if res.Metrics.TemporalTotal != 1 || res.Metrics.TemporalPass != 1 || res.Metrics.TemporalAccuracy != 1.0 {
+		t.Fatalf("temporal = %d/%d (%v), want 1/1 (1.0)", res.Metrics.TemporalPass, res.Metrics.TemporalTotal, res.Metrics.TemporalAccuracy)
+	}
+}

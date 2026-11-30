@@ -748,7 +748,7 @@ func TestResourcesContract(t *testing.T) {
 		tmpls[rt.URITemplate] = true
 	}
 	if len(tmplList.ResourceTemplates) != 3 || !tmpls["memory://record/{id}"] ||
-		!tmpls["memory://context{?q,scope,budget}"] || !tmpls["memory://external{?q,vault,limit}"] {
+		!tmpls["memory://context{?q,scope,budget,as_of}"] || !tmpls["memory://external{?q,vault,limit}"] {
 		t.Fatalf("resources/templates/list = %v, want record + context + external templates", tmpls)
 	}
 

@@ -43,6 +43,7 @@ type ContextOptions struct {
 	Scoring      *schema.Scoring
 	FTS          func(query string, limit int) ([]string, error)
 	PackMode     string // "" (default legacy) | "knapsack" (3-tier greedy knapsack)
+	AsOf         string // optional YYYY-MM-DD point-in-time filter
 	ExternalHits []ExternalHit
 	// Indexed reports that the derived index exists; the vector ranks the
 	// baseline reads from that index therefore exist too.
@@ -119,16 +120,32 @@ func titleOrID(rec store.Record) string {
 // total budget. It returns the rendered text and the touched records (the
 // caller applies Touch unless no-touch). Selection failures propagate.
 func RenderContext(recs []store.Record, o ContextOptions) (string, []store.Record, error) {
+	if o.AsOf != "" {
+		if err := ValidateAsOf(o.AsOf); err != nil {
+			return "", nil, err
+		}
+	}
 	if o.PackMode == "knapsack" {
 		return renderContextKnapsack(recs, o)
+	}
+	filtered := recs
+	if o.AsOf != "" {
+		filtered = FilterAsOf(recs, o.AsOf, false)
 	}
 	b := &contextBuilder{budgets: o.budgets(), total: 0}
 	b.total = b.budgets["total"]
 	var touched []store.Record
 
-	rules := recs[:0:0]
-	for _, r := range recs {
-		if r.Layer == "rule" && r.Status == "active" && r.Sensitivity != "quarantine" {
+	isLive := func(r store.Record) bool {
+		if o.AsOf != "" {
+			return r.Status == "active" || r.Status == "superseded"
+		}
+		return r.Status == "active"
+	}
+
+	rules := filtered[:0:0]
+	for _, r := range filtered {
+		if r.Layer == "rule" && isLive(r) && r.Sensitivity != "quarantine" {
 			rules = append(rules, r)
 		}
 	}
@@ -144,8 +161,8 @@ func RenderContext(recs []store.Record, o ContextOptions) (string, []store.Recor
 	if strings.HasPrefix(o.Scope, "project:") {
 		name := strings.SplitN(o.Scope, ":", 2)[1]
 		var projs []store.Record
-		for _, r := range recs {
-			if r.Layer == "project" && r.Status == "active" && r.Sensitivity != "quarantine" {
+		for _, r := range filtered {
+			if r.Layer == "project" && isLive(r) && r.Sensitivity != "quarantine" {
 				projs = append(projs, r)
 			}
 		}
@@ -182,6 +199,7 @@ func RenderContext(recs []store.Record, o ContextOptions) (string, []store.Recor
 			Layers:  []string{spec.layer},
 			Query:   o.Query,
 			Limit:   12,
+			AsOf:    o.AsOf,
 			Scoring: o.Scoring,
 			FTS:     o.FTS,
 			Indexed: o.Indexed,
@@ -191,7 +209,7 @@ func RenderContext(recs []store.Record, o ContextOptions) (string, []store.Recor
 		}
 		var kept []store.Record
 		for _, r := range picked {
-			if spec.layer == "handoff" && Expired(r) {
+			if spec.layer == "handoff" && ExpiredAsOf(r, o.AsOf) {
 				continue
 			}
 			kept = append(kept, r)
@@ -206,9 +224,9 @@ func RenderContext(recs []store.Record, o ContextOptions) (string, []store.Recor
 		}
 	}
 
-	know := recs[:0:0]
-	for _, r := range recs {
-		if r.Layer != "knowledge" || r.Status != "active" || r.Sensitivity == "quarantine" {
+	know := filtered[:0:0]
+	for _, r := range filtered {
+		if r.Layer != "knowledge" || !isLive(r) || r.Sensitivity == "quarantine" {
 			continue
 		}
 		if o.Scope != "" && r.Scope != o.Scope && r.Scope != "global" && !strings.HasPrefix(r.Scope, "repo:") {

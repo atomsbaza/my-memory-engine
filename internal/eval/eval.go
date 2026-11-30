@@ -43,6 +43,8 @@ type Pair struct {
 	// Stale lists superseded ids that must NOT appear in the top-k of a
 	// kind:update pair.
 	Stale []string `json:"stale,omitempty"`
+	// AsOf pins a point-in-time evaluation date (YYYY-MM-DD) for kind:"temporal".
+	AsOf string `json:"as_of,omitempty"`
 }
 
 // OriginStat is the per-origin breakdown.
@@ -78,6 +80,12 @@ type Metrics struct {
 	UpdatePass     int     `json:"update_pass"`
 	UpdateTotal    int     `json:"update_total"`
 	UpdateAccuracy float64 `json:"update_accuracy"`
+
+	// Temporal accuracy (kind:"temporal" with as_of): a pair passes when an
+	// expected historical id surfaces at as_of (and no stale id is in top-k).
+	TemporalPass     int     `json:"temporal_pass"`
+	TemporalTotal    int     `json:"temporal_total"`
+	TemporalAccuracy float64 `json:"temporal_accuracy"`
 }
 
 // Result carries the run outcome; Fails follows the Python gate rules and
@@ -163,9 +171,20 @@ func LoadGolden(root string) ([]Pair, error) {
 			if err := json.Unmarshal(v, &p.Kind); err != nil {
 				return nil, fmt.Errorf("eval/golden.jsonl บรรทัด %d: kind ต้องเป็น str", i+1)
 			}
-			if p.Kind != "" && p.Kind != "update" {
-				return nil, fmt.Errorf("eval/golden.jsonl บรรทัด %d: kind ที่รู้จักมีแค่ \"update\" (ได้ %q)", i+1, p.Kind)
+			if p.Kind != "" && p.Kind != "update" && p.Kind != "temporal" {
+				return nil, fmt.Errorf("eval/golden.jsonl บรรทัด %d: kind ที่รู้จักมีแค่ \"update\" หรือ \"temporal\" (ได้ %q)", i+1, p.Kind)
 			}
+		}
+		if v, ok := raw["as_of"]; ok {
+			if err := json.Unmarshal(v, &p.AsOf); err != nil {
+				return nil, fmt.Errorf("eval/golden.jsonl บรรทัด %d: as_of ต้องเป็น str", i+1)
+			}
+			if err := domain.ValidateAsOf(p.AsOf); err != nil {
+				return nil, fmt.Errorf("eval/golden.jsonl บรรทัด %d: %w", i+1, err)
+			}
+		}
+		if p.Kind == "temporal" && p.AsOf == "" {
+			return nil, fmt.Errorf("eval/golden.jsonl บรรทัด %d: kind:temporal ต้องระบุ as_of (YYYY-MM-DD)", i+1)
 		}
 		if v, ok := raw["stale"]; ok {
 			if err := json.Unmarshal(v, &p.Stale); err != nil {
@@ -176,8 +195,8 @@ func LoadGolden(root string) ([]Pair, error) {
 					return nil, fmt.Errorf("eval/golden.jsonl บรรทัด %d: stale ต้องเป็น list ของ id (str ไม่ว่าง)", i+1)
 				}
 			}
-			if p.Kind != "update" {
-				return nil, fmt.Errorf("eval/golden.jsonl บรรทัด %d: stale ใช้ได้เฉพาะคู่ kind:update", i+1)
+			if p.Kind != "update" && p.Kind != "temporal" {
+				return nil, fmt.Errorf("eval/golden.jsonl บรรทัด %d: stale ใช้ได้เฉพาะคู่ kind:update หรือ kind:temporal", i+1)
 			}
 		}
 		pairs = append(pairs, p)
@@ -273,7 +292,7 @@ func Run(root string, o Options) (Result, error) {
 		for _, e := range p.Expect {
 			if _, ok := status[e]; ok {
 				hasExpected = true
-				if status[e] == "active" {
+				if status[e] == "active" || (p.AsOf != "" && status[e] == "superseded") {
 					live = append(live, p)
 					break
 				}
@@ -315,7 +334,7 @@ func Run(root string, o Options) (Result, error) {
 		a[2]++
 
 		picked, perr := domain.PickForQuery(recs, domain.RetrievalOptions{
-			Query: p.Query, Threshold: thr, Limit: 5, Scoring: &sc, FTS: fts,
+			Query: p.Query, AsOf: p.AsOf, Threshold: thr, Limit: 5, Scoring: &sc, FTS: fts,
 			Dense: o.Dense, Indexed: fts != nil,
 		})
 		if perr != nil {
@@ -337,8 +356,7 @@ func Run(root string, o Options) (Result, error) {
 		}
 		// SIM knowledge-update pairs (kind:"update"): the current record
 		// must surface AND every superseded twin must stay out of the top-k.
-		if p.Kind == "update" {
-			metrics.UpdateTotal++
+		if p.Kind == "update" || p.Kind == "temporal" {
 			clean := true
 			for _, s := range p.Stale {
 				if indexOf(top, s) >= 0 {
@@ -346,8 +364,16 @@ func Run(root string, o Options) (Result, error) {
 					break
 				}
 			}
-			if hit && clean {
-				metrics.UpdatePass++
+			if p.Kind == "update" {
+				metrics.UpdateTotal++
+				if hit && clean {
+					metrics.UpdatePass++
+				}
+			} else {
+				metrics.TemporalTotal++
+				if hit && clean {
+					metrics.TemporalPass++
+				}
 			}
 		}
 	}
@@ -370,7 +396,7 @@ func Run(root string, o Options) (Result, error) {
 			es[e] = true
 		}
 		picked, perr := domain.PickForQuery(recs, domain.RetrievalOptions{
-			Query: p.Query, Threshold: 5.0, Limit: 5, Scoring: &sc, FTS: fts,
+			Query: p.Query, AsOf: p.AsOf, Threshold: 5.0, Limit: 5, Scoring: &sc, FTS: fts,
 			Dense: o.Dense, Indexed: fts != nil,
 		})
 		if perr != nil {
@@ -397,7 +423,7 @@ func Run(root string, o Options) (Result, error) {
 	metrics.AbstentionTotal = len(abst)
 	for _, p := range abst {
 		picked, perr := domain.PickForQuery(recs, domain.RetrievalOptions{
-			Query: p.Query, Threshold: thr, Limit: 5, Scoring: &sc, FTS: fts,
+			Query: p.Query, AsOf: p.AsOf, Threshold: thr, Limit: 5, Scoring: &sc, FTS: fts,
 			Dense: o.Dense, Indexed: fts != nil,
 		})
 		if perr != nil {
@@ -412,6 +438,9 @@ func Run(root string, o Options) (Result, error) {
 	}
 	if metrics.UpdateTotal > 0 {
 		metrics.UpdateAccuracy = round4(float64(metrics.UpdatePass) / float64(metrics.UpdateTotal))
+	}
+	if metrics.TemporalTotal > 0 {
+		metrics.TemporalAccuracy = round4(float64(metrics.TemporalPass) / float64(metrics.TemporalTotal))
 	}
 
 	rows := readRecallLog(root, o.Days)
@@ -497,6 +526,11 @@ func Run(root string, o Options) (Result, error) {
 		res.Fails = append(res.Fails, fmt.Sprintf(
 			"update accuracy %v < 0.9 — คู่ kind:update ต้องดึง record ปัจจุบัน ไม่ใช่ตัวที่ถูก supersede (ผ่าน %d/%d)",
 			metrics.UpdateAccuracy, metrics.UpdatePass, metrics.UpdateTotal))
+	}
+	if metrics.TemporalTotal > 0 && metrics.TemporalAccuracy < 0.9 {
+		res.Fails = append(res.Fails, fmt.Sprintf(
+			"temporal accuracy %v < 0.9 — คู่ kind:temporal ต้องดึง record ณ as_of ได้ (ผ่าน %d/%d)",
+			metrics.TemporalAccuracy, metrics.TemporalPass, metrics.TemporalTotal))
 	}
 
 	if len(res.Fails) > 0 {

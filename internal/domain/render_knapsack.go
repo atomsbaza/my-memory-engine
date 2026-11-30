@@ -28,9 +28,20 @@ func renderContextKnapsack(recs []store.Record, o ContextOptions) (string, []sto
 	if rc, ok := b.budgets["rules"]; ok && rc > 0 && rc < stickyCap {
 		stickyCap = rc
 	}
+	filtered := recs
+	if o.AsOf != "" {
+		filtered = FilterAsOf(recs, o.AsOf, false)
+	}
+	isLive := func(r store.Record) bool {
+		if o.AsOf != "" {
+			return r.Status == "active" || r.Status == "superseded"
+		}
+		return r.Status == "active"
+	}
+
 	var rules []store.Record
-	for _, r := range recs {
-		if r.Layer == "rule" && r.Status == "active" && r.Sensitivity != "quarantine" {
+	for _, r := range filtered {
+		if r.Layer == "rule" && isLive(r) && r.Sensitivity != "quarantine" {
 			rules = append(rules, r)
 		}
 	}
@@ -50,21 +61,21 @@ func renderContextKnapsack(recs []store.Record, o ContextOptions) (string, []sto
 	}
 	var working []store.Record
 	if strings.HasPrefix(o.Scope, "project:") {
-		for _, r := range recs {
-			if r.Layer == "project" && r.Status == "active" && r.Sensitivity != "quarantine" && r.Scope == o.Scope {
+		for _, r := range filtered {
+			if r.Layer == "project" && isLive(r) && r.Sensitivity != "quarantine" && r.Scope == o.Scope {
 				working = append(working, r)
 			}
 		}
 	}
 	handoffs, err := SelectFrom(recs, SelectOptions{
 		Scope: o.Scope, Layers: []string{"handoff"}, Query: o.Query,
-		Limit: 6, Scoring: o.Scoring, FTS: o.FTS, Indexed: o.Indexed,
+		Limit: 6, AsOf: o.AsOf, Scoring: o.Scoring, FTS: o.FTS, Indexed: o.Indexed,
 	})
 	if err != nil {
 		return "", nil, err
 	}
 	for _, r := range handoffs {
-		if !Expired(r) {
+		if !ExpiredAsOf(r, o.AsOf) {
 			working = append(working, r)
 		}
 	}
@@ -86,7 +97,7 @@ func renderContextKnapsack(recs []store.Record, o ContextOptions) (string, []sto
 		}
 		candidates, err := SelectFrom(recs, SelectOptions{
 			Scope: o.Scope, Layers: []string{"lesson", "decision", "knowledge"},
-			Query: o.Query, Limit: 40, Scoring: o.Scoring, FTS: o.FTS, Indexed: o.Indexed,
+			Query: o.Query, Limit: 40, AsOf: o.AsOf, Scoring: o.Scoring, FTS: o.FTS, Indexed: o.Indexed,
 		})
 		if err != nil {
 			return "", nil, err

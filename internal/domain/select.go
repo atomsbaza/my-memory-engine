@@ -22,8 +22,9 @@ const (
 	rrfWFTS     = 1.0
 	rrfWVector  = 1.2
 	rrfWDense   = 1.2
+	rrfWGraph   = 0.8
 	rrfWScored  = 6.0
-	selectLimit = 50 // fts/vec/dense rank list length inside selection
+	selectLimit = 50 // fts/vec/dense/graph rank list length inside selection
 )
 
 // SelectOptions mirrors Python select_from parameters. Zero values follow
@@ -33,8 +34,9 @@ type SelectOptions struct {
 	Layers            []string
 	Query             string
 	Limit             int
-	IncludeInactive   bool // Python active_only=True default
-	IncludeQuarantine bool // Python include_quarantine=False default
+	AsOf              string // optional YYYY-MM-DD point-in-time filter
+	IncludeInactive   bool   // Python active_only=True default
+	IncludeQuarantine bool   // Python include_quarantine=False default
 
 	// Scoring weights; nil → DefaultScoring. A pointer to a zero Scoring is
 	// an explicit zero-weights choice (Python N2: `{}` must not silently
@@ -81,12 +83,13 @@ type RRFParams struct {
 	WFTS    float64
 	WVector float64
 	WDense  float64
+	WGraph  float64
 	WScored float64
 }
 
 // RRF returns the fusion constants of the RRF step.
 func RRF() RRFParams {
-	return RRFParams{K: rrfK, WFTS: rrfWFTS, WVector: rrfWVector, WDense: rrfWDense, WScored: rrfWScored}
+	return RRFParams{K: rrfK, WFTS: rrfWFTS, WVector: rrfWVector, WDense: rrfWDense, WGraph: rrfWGraph, WScored: rrfWScored}
 }
 
 // RankInfo is a record's 1-based rank in each fused list; 0 means the record
@@ -96,6 +99,7 @@ type RankInfo struct {
 	FTS    int
 	Vec    int
 	Dense  int
+	Graph  int
 	Scored int
 }
 
@@ -107,7 +111,7 @@ type Breakdown struct {
 }
 
 // fill writes the fusion result into b (Python rrf_breakdown's ranks dict).
-func (b *Breakdown) fill(fts, vec, dense, scored []string, rrf map[string]float64) {
+func (b *Breakdown) fill(fts, vec, dense, graph, scored []string, rrf map[string]float64) {
 	b.RRF = rrf
 	b.Ranks = make(map[string]RankInfo, len(fts)+len(vec))
 	for i, id := range fts {
@@ -123,6 +127,11 @@ func (b *Breakdown) fill(fts, vec, dense, scored []string, rrf map[string]float6
 	for i, id := range dense {
 		r := b.Ranks[id]
 		r.Dense = i + 1
+		b.Ranks[id] = r
+	}
+	for i, id := range graph {
+		r := b.Ranks[id]
+		r.Graph = i + 1
 		b.Ranks[id] = r
 	}
 	for i, id := range scored {
@@ -161,6 +170,11 @@ func Select(recs []store.Record, query, scope string, layers []string, limit int
 // site): the lexical vector ranks are computed over it and layer/scope
 // filtering happens inside.
 func SelectFrom(recs []store.Record, o SelectOptions) ([]store.Record, error) {
+	if o.AsOf != "" {
+		if err := ValidateAsOf(o.AsOf); err != nil {
+			return nil, err
+		}
+	}
 	limit := o.Limit
 	if limit <= 0 {
 		limit = 10
@@ -171,6 +185,9 @@ func SelectFrom(recs []store.Record, o SelectOptions) ([]store.Record, error) {
 	// Python vector_ids — it reads the vec/df tables, which no layer, scope,
 	// status or sensitivity filter can narrow. Every filter below therefore
 	// operates on a re-sliced copy, never on allRecs.
+	if o.AsOf != "" {
+		recs = FilterAsOf(recs, o.AsOf, o.IncludeInactive)
+	}
 	allRecs := recs
 
 	if len(o.Layers) > 0 {
@@ -195,7 +212,7 @@ func SelectFrom(recs []store.Record, o SelectOptions) ([]store.Record, error) {
 		}
 		recs = filtered
 	}
-	if !o.IncludeInactive {
+	if o.AsOf == "" && !o.IncludeInactive {
 		filtered := recs[:0:0]
 		for _, r := range recs {
 			if r.Status == "active" {
@@ -303,6 +320,50 @@ func SelectFrom(recs []store.Record, o SelectOptions) ([]store.Record, error) {
 			}
 		}
 
+		var graph50 []string
+		if len(hits) > 0 {
+			seeds := make([]string, 0, 20)
+			for i, r := range hits {
+				if i >= 10 {
+					break
+				}
+				seeds = append(seeds, r.ID)
+			}
+			for _, list := range [][]string{fts50, vec50, dense50} {
+				for i, id := range list {
+					if i >= 5 {
+						break
+					}
+					seeds = append(seeds, id)
+				}
+			}
+			graph50 = pprIDs(allRecs, seeds, selectLimit)
+			if len(graph50) > 0 {
+				inHits := make(map[string]bool, len(hits))
+				for _, r := range hits {
+					inHits[r.ID] = true
+				}
+				recByID := make(map[string]store.Record, len(recs))
+				for _, r := range recs {
+					recByID[r.ID] = r
+				}
+				added := 0
+				for _, gid := range graph50 {
+					if inHits[gid] {
+						continue
+					}
+					if r, ok := recByID[gid]; ok {
+						hits = append(hits, r)
+						inHits[gid] = true
+						added++
+						if added >= 5 {
+							break
+						}
+					}
+				}
+			}
+		}
+
 		scoredIDs := make([]string, 0, selectLimit)
 		for _, r := range ranked {
 			if len(scoredIDs) == selectLimit {
@@ -310,9 +371,9 @@ func SelectFrom(recs []store.Record, o SelectOptions) ([]store.Record, error) {
 			}
 			scoredIDs = append(scoredIDs, r.ID)
 		}
-		rrf := rrfBreakdown(fts50, vec50, dense50, scoredIDs)
+		rrf := rrfBreakdown(fts50, vec50, dense50, graph50, scoredIDs)
 		if o.Breakdown != nil {
-			o.Breakdown.fill(fts50, vec50, dense50, scoredIDs, rrf)
+			o.Breakdown.fill(fts50, vec50, dense50, graph50, scoredIDs, rrf)
 		}
 		sort.SliceStable(hits, func(i, j int) bool {
 			ri, rj := rrf[hits[i].ID], rrf[hits[j].ID]
@@ -344,7 +405,7 @@ func clipList(ids []string, n int) []string {
 // vector, dense (semantic) and scored, each 1-based, weight / (K + rank).
 // A nil/empty dense list contributes nothing — off mode keeps the exact
 // three-list arithmetic of the pre-embedding engine.
-func rrfBreakdown(fts, vec, dense, scored []string) map[string]float64 {
+func rrfBreakdown(fts, vec, dense, graph, scored []string) map[string]float64 {
 	rrf := map[string]float64{}
 	add := func(ids []string, weight float64) {
 		for i, id := range ids {
@@ -354,6 +415,7 @@ func rrfBreakdown(fts, vec, dense, scored []string) map[string]float64 {
 	add(fts, rrfWFTS)
 	add(vec, rrfWVector)
 	add(dense, rrfWDense)
+	add(graph, rrfWGraph)
 	add(scored, rrfWScored)
 	return rrf
 }
@@ -576,6 +638,7 @@ type ScoredRecord struct {
 type RetrievalOptions struct {
 	Query     string
 	Scope     string
+	AsOf      string
 	Threshold float64
 	Limit     int
 	Scoring   *schema.Scoring
@@ -631,6 +694,7 @@ func PickForQuery(recs []store.Record, o RetrievalOptions) ([]ScoredRecord, erro
 			Layers:   []string{layer},
 			Query:    o.Query,
 			Limit:    o.Limit,
+			AsOf:     o.AsOf,
 			Scoring:  &w,
 			FTSIDs:   fts50,
 			VecIDs:   vec50,
@@ -641,7 +705,7 @@ func PickForQuery(recs []store.Record, o RetrievalOptions) ([]ScoredRecord, erro
 			return nil, serr
 		}
 		for _, r := range sel {
-			if layer == "handoff" && Expired(r) {
+			if layer == "handoff" && ExpiredAsOf(r, o.AsOf) {
 				continue
 			}
 			s := Score(r, o.Query, o.Scope, w)
