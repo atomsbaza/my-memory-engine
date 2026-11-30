@@ -230,7 +230,7 @@ func (s *server) handleContext(_ context.Context, _ *mcpsdk.CallToolRequest, in 
 		scope = "project:" + in.Project
 	}
 
-	text, touched, err := s.contextText(scope, in.Query, in.Budget)
+	text, touched, err := s.contextText(scope, in.Query, in.Budget, "")
 	if err != nil {
 		return result("", err.Error(), true)
 	}
@@ -256,7 +256,7 @@ func (s *server) handleContext(_ context.Context, _ *mcpsdk.CallToolRequest, in 
 
 // contextText renders the memory block for one scope and reports the records
 // the renderer surfaced (the caller decides whether to touch them).
-func (s *server) contextText(scope, query string, budget int) (string, []store.Record, error) {
+func (s *server) contextText(scope, query string, budget int, asOf string) (string, []store.Record, error) {
 	recs, err := s.scan()
 	if err != nil {
 		return "", nil, err
@@ -276,6 +276,7 @@ func (s *server) contextText(scope, query string, budget int) (string, []store.R
 		Scope:   scope,
 		Query:   query,
 		Budget:  budget,
+		AsOf:    asOf,
 		Scoring: &scoring,
 		FTS:     fts,
 		Indexed: fts != nil,
@@ -358,6 +359,9 @@ func (s *server) handleSearch(_ context.Context, _ *mcpsdk.CallToolRequest, in S
 			line := fmt.Sprintf("    rrf_score=%.4f  fts_rank=%s  vec_rank=%s", bd.RRF[r.ID], rankOr(rk.FTS), rankOr(rk.Vec))
 			if dense != nil {
 				line += fmt.Sprintf("  dense_rank=%s", rankOr(rk.Dense))
+			}
+			if rk.Graph > 0 {
+				line += fmt.Sprintf("  graph_rank=%s", rankOr(rk.Graph))
 			}
 			line += fmt.Sprintf("  score_rank=%s\n", rankOr(rk.Scored))
 			b.WriteString(line)
@@ -1178,6 +1182,9 @@ func (s *server) handleTrace(_ context.Context, _ *mcpsdk.CallToolRequest, in Tr
 		ranks := fmt.Sprintf("      rrf_score=%.4f  fts_rank=%s  vec_rank=%s", bd.RRF[r.ID], rankOr(rk.FTS), rankOr(rk.Vec))
 		if dense != nil {
 			ranks += fmt.Sprintf("  dense_rank=%s", rankOr(rk.Dense))
+		}
+		if rk.Graph > 0 {
+			ranks += fmt.Sprintf("  graph_rank=%s", rankOr(rk.Graph))
 		}
 		ranks += fmt.Sprintf("  score_rank=%s\n", rankOr(rk.Scored))
 		b.WriteString(ranks)

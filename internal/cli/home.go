@@ -69,6 +69,7 @@ type contextRequest struct {
 	Query        string
 	Budget       int
 	PackMode     string
+	AsOf         string
 	WithExternal bool
 }
 
@@ -111,6 +112,7 @@ func (e *Env) contextText(root string, o contextRequest) (string, []store.Record
 		Query:        o.Query,
 		Budget:       o.Budget,
 		PackMode:     o.PackMode,
+		AsOf:         o.AsOf,
 		ExternalHits: extHits,
 		Scoring:      &scoring,
 		FTS:          fts,

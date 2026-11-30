@@ -824,6 +824,35 @@ func TestExternalResource(t *testing.T) {
 	}
 }
 
+func TestContextResourceAsOf(t *testing.T) {
+	home := fixtureHome(t, false)
+	oldRec := "---\nid: lesson.1111aaaa\nlayer: lesson\nscope: global\nstatus: superseded\nsensitivity: internal\ncreated: 2026-10-01\nvalid_from: 2026-10-01\nvalid_to: 2026-11-01\nsuperseded_by: lesson.2222bbbb\nsource: test\ntitle: Old Alpha\nsummary: Old Alpha\n---\n\nLegacy alpha protocol\n"
+	newRec := "---\nid: lesson.2222bbbb\nlayer: lesson\nscope: global\nstatus: active\nsensitivity: internal\ncreated: 2026-11-01\nvalid_from: 2026-11-01\nsupersedes: lesson.1111aaaa\nsource: test\ntitle: New Alpha\nsummary: New Alpha\n---\n\nModern alpha protocol\n"
+	if err := os.WriteFile(filepath.Join(home, "lessons", "old-alpha.md"), []byte(oldRec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "lessons", "new-alpha.md"), []byte(newRec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cs := newSession(t, home)
+	res, err := cs.ReadResource(context.Background(), &mcpsdk.ReadResourceParams{
+		URI: "memory://context?q=alpha%20protocol&scope=global&as_of=2026-10-15",
+	})
+	if err != nil {
+		t.Fatalf("resources/read context as_of: %v", err)
+	}
+	txt := res.Contents[0].Text
+	if !strings.Contains(txt, "lesson.1111aaaa") || strings.Contains(txt, "lesson.2222bbbb") {
+		t.Fatalf("unexpected as_of context payload:\n%s", txt)
+	}
+	if _, err := cs.ReadResource(context.Background(), &mcpsdk.ReadResourceParams{
+		URI: "memory://context?q=alpha&as_of=bad-date",
+	}); err == nil {
+		t.Fatal("invalid as_of must be a resource error")
+	}
+}
+
 // TestBootstrapPrompt: prompts/list serves memory_bootstrap; prompts/get with
 // scope/query arguments renders one user message carrying the pack, the
 // instruction and the ids for citation.
