@@ -279,6 +279,11 @@ func linksOutbound(r store.Record) []linkRef {
 			add("evidence", e)
 		}
 	}
+	if rel, ok := r.Front["related"].([]string); ok {
+		for _, id := range rel {
+			add("related", id)
+		}
+	}
 	// Body markers: same-target duplicates collapse to the first line and a
 	// +K count so one chatty record cannot flood the view.
 	first := map[string]int{}

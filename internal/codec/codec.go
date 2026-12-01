@@ -9,6 +9,7 @@ import (
 	"crypto/sha1"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -25,7 +26,7 @@ import (
 // record that carries them, so the canonical position is stable.
 var FRONT_ORDER = []string{
 	"id", "title", "layer", "scope", "tags", "confidence", "decay", "half_life", "source", "session",
-	"evidence", "supersedes", "superseded_by", "promoted_from", "promoted_to", "compacted_into", "archived_at",
+	"evidence", "related", "supersedes", "superseded_by", "promoted_from", "promoted_to", "compacted_into", "archived_at",
 	"created", "last_used", "uses", "successes", "problem", "predicted", "observed", "model",
 	"expires", "status", "sensitivity", "content_sha256",
 }
@@ -34,6 +35,7 @@ var FRONT_ORDER = []string{
 var LIST_KEYS = map[string]bool{
 	"tags":     true,
 	"evidence": true,
+	"related":  true,
 }
 
 // REQUIRED fields that must be present in a valid record.
@@ -294,12 +296,28 @@ func DumpFront(meta Frontmatter) string {
 		}
 	}
 
-	// Extra keys not in FRONT_ORDER.
-	for k, v := range meta {
-		if _, inOrder := frontOrderSet[k]; inOrder {
-			continue
+	// Extra keys not in FRONT_ORDER (sorted for deterministic output).
+	var extraKeys []string
+	for k := range meta {
+		if _, inOrder := frontOrderSet[k]; !inOrder {
+			extraKeys = append(extraKeys, k)
 		}
-		out = append(out, k+": "+fmtScalar(v))
+	}
+	sort.Strings(extraKeys)
+	for _, k := range extraKeys {
+		v := meta[k]
+		switch tv := v.(type) {
+		case []string:
+			out = append(out, k+": "+fmtList(tv))
+		case []any:
+			items := make([]string, 0, len(tv))
+			for _, x := range tv {
+				items = append(items, fmt.Sprintf("%v", x))
+			}
+			out = append(out, k+": "+fmtList(items))
+		default:
+			out = append(out, k+": "+fmtScalar(v))
+		}
 	}
 
 	out = append(out, "---")

@@ -46,6 +46,7 @@ func cmdAdd(e *Env, c command, argv []string) int {
 	validTo := fs.String("valid-to", "", "วันที่สิ้นสุดผล (YYYY-MM-DD)")
 	var contradicts stringsFlag
 	fs.Var(&contradicts, "contradicts", "id ของ record ที่ขัดแย้ง (ซ้ำได้)")
+	autoLink := fs.Bool("auto-link", false, "เชื่อม related edges อัตโนมัติด้วย Jaccard 0.40–0.87 (Zero-LLM)")
 	noCommit := fs.Bool("no-commit", false, "เขียนไฟล์แต่ไม่ commit")
 	if _, code, stop := e.parseArgs(c, fs, argv); stop {
 		return code
@@ -92,6 +93,7 @@ func cmdAdd(e *Env, c command, argv []string) int {
 		ValidFrom:   *validFrom,
 		ValidTo:     *validTo,
 		Contradicts: contradicts,
+		AutoLink:    *autoLink,
 		NoCommit:    *noCommit,
 	})
 	if err != nil {
@@ -113,6 +115,9 @@ func cmdAdd(e *Env, c command, argv []string) int {
 	fmt.Fprintf(e.Stdout, "%s\t%s", res.ID, res.Rel)
 	if res.Superseded != "" {
 		fmt.Fprintf(e.Stdout, "\tsuperseded=%s", res.Superseded)
+	}
+	if len(res.Related) > 0 {
+		fmt.Fprintf(e.Stdout, "\trelated=%s", strings.Join(res.Related, ","))
 	}
 	fmt.Fprintln(e.Stdout)
 	return ExitOK
