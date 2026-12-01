@@ -455,7 +455,7 @@ func Add(root string, rec store.Record, opts AddOptions) (AddResult, error) {
 		fm["contradicts"] = opts.Contradicts
 	}
 	related := append([]string(nil), opts.Related...)
-	if opts.AutoLink && len(related) < AutoLinkMaxPerRecord {
+	if opts.AutoLink && opts.Sensitivity != "quarantine" && len(related) < AutoLinkMaxPerRecord {
 		skip := make(map[string]bool, len(related)+len(opts.Contradicts)+1)
 		for _, id := range related {
 			skip[id] = true

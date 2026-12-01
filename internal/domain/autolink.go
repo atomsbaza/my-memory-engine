@@ -137,10 +137,8 @@ func AutoLink(root string, o AutoLinkOptions) (AutoLinkResult, error) {
 					skip[id] = true
 				}
 			}
-			if cs, ok := r.Front["contradicts"].([]string); ok {
-				for _, id := range cs {
-					skip[id] = true
-				}
+			for _, id := range evidenceStringsKey(r.Front, "contradicts") {
+				skip[id] = true
 			}
 			added := findRelatedIDs(r, toks[i], active, toks, o.MinSim, o.MaxSim, o.MaxLinks-len(existing), skip)
 			if len(added) == 0 {

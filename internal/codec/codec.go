@@ -9,6 +9,7 @@ import (
 	"crypto/sha1"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -295,11 +296,16 @@ func DumpFront(meta Frontmatter) string {
 		}
 	}
 
-	// Extra keys not in FRONT_ORDER.
-	for k, v := range meta {
-		if _, inOrder := frontOrderSet[k]; inOrder {
-			continue
+	// Extra keys not in FRONT_ORDER (sorted for deterministic output).
+	var extraKeys []string
+	for k := range meta {
+		if _, inOrder := frontOrderSet[k]; !inOrder {
+			extraKeys = append(extraKeys, k)
 		}
+	}
+	sort.Strings(extraKeys)
+	for _, k := range extraKeys {
+		v := meta[k]
 		switch tv := v.(type) {
 		case []string:
 			out = append(out, k+": "+fmtList(tv))
