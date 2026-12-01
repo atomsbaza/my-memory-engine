@@ -508,9 +508,9 @@ func (s *Schema) ValidateRecordWithWarnings(rec map[string]any) ([]string, error
 		}
 	}
 
-	// 10. tags and evidence — lists of strings; unknown tags are warnings.
+	// 10. tags, evidence, and related — lists of strings; unknown tags are warnings.
 	var warnings []string
-	for _, f := range []string{"tags", "evidence"} {
+	for _, f := range []string{"tags", "evidence", "related"} {
 		v, ok := rec[f]
 		if !ok {
 			continue

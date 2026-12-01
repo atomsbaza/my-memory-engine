@@ -17,6 +17,8 @@ type maintainReport struct {
 	Archived           int      `json:"archived"`
 	ArchiveCandidates  int      `json:"archive_candidates"`
 	PromoteCandidates  int      `json:"promote_candidates"`
+	AutoLinked         int      `json:"auto_linked"`
+	AutoLinkCandidates int      `json:"auto_link_candidates"`
 	ExtVaults          int      `json:"ext_vaults"`
 	ExtUpdated         int      `json:"ext_updated"`
 }
@@ -49,6 +51,10 @@ func cmdMaintain(e *Env, c command, argv []string) int {
 	if perr != nil {
 		return e.fail(perr)
 	}
+	linkRes, lerr := domain.AutoLink(root, domain.AutoLinkOptions{DryRun: *dry})
+	if lerr != nil {
+		return e.fail(lerr)
+	}
 
 	var extRes ext.ReindexResult
 	if !*dry {
@@ -68,8 +74,10 @@ func cmdMaintain(e *Env, c command, argv []string) int {
 		CompactCandidates: len(compRes.Groups),
 		Archived:          len(archRes.Moved),
 		ArchiveCandidates: len(archRes.Candidates),
-		PromoteCandidates: len(promRes.Candidates),
-		ExtVaults:         extRes.Vaults,
+		PromoteCandidates:  len(promRes.Candidates),
+		AutoLinked:         linkRes.Updated,
+		AutoLinkCandidates: len(linkRes.Candidates),
+		ExtVaults:          extRes.Vaults,
 		ExtUpdated:        extRes.Updated,
 	}
 	if rep.Problems == nil {
@@ -88,11 +96,11 @@ func cmdMaintain(e *Env, c command, argv []string) int {
 		if *dry {
 			mode = "dry-run"
 		}
-		fmt.Fprintf(e.Stdout, "maintain (%s): problems=%d warnings=%d · compact=%d/%d · archive=%d/%d · promote-candidates=%d · ext-updated=%d\n",
+		fmt.Fprintf(e.Stdout, "maintain (%s): problems=%d warnings=%d · compact=%d/%d · archive=%d/%d · promote-candidates=%d · auto-link=%d/%d · ext-updated=%d\n",
 			mode, len(rep.Problems), len(rep.Warnings),
 			rep.Compacted, rep.CompactCandidates,
 			rep.Archived, rep.ArchiveCandidates,
-			rep.PromoteCandidates, rep.ExtUpdated)
+			rep.PromoteCandidates, rep.AutoLinked, rep.AutoLinkCandidates, rep.ExtUpdated)
 	}
 	if len(rep.Problems) > 0 {
 		return ExitError

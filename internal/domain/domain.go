@@ -117,6 +117,8 @@ type AddOptions struct {
 	ValidFrom   string
 	ValidTo     string
 	Contradicts []string
+	Related     []string
+	AutoLink    bool
 
 	// NoCommit writes the record without the local git commit (the CLI's
 	// `mem add --no-commit`). The record still lands on disk.
@@ -151,6 +153,7 @@ type AddResult struct {
 	Committed    bool
 	CommitReason string // non-empty iff !Committed
 	Superseded   string // old record id superseded by this add, "" when none
+	Related      []string
 	Warnings     []string
 
 	// Idempotent marks the content_sha256 short-circuit: no file was
@@ -451,6 +454,29 @@ func Add(root string, rec store.Record, opts AddOptions) (AddResult, error) {
 	if len(opts.Contradicts) > 0 {
 		fm["contradicts"] = opts.Contradicts
 	}
+	related := append([]string(nil), opts.Related...)
+	if opts.AutoLink && len(related) < AutoLinkMaxPerRecord {
+		skip := make(map[string]bool, len(related)+len(opts.Contradicts)+1)
+		for _, id := range related {
+			skip[id] = true
+		}
+		for _, id := range opts.Contradicts {
+			skip[id] = true
+		}
+		if target != nil {
+			skip[target.ID] = true
+		}
+		corpusToks := make([]map[string]bool, len(existingSlice))
+		for i, r := range existingSlice {
+			corpusToks[i] = Tokens(CoreText(r.Title, r.Body))
+		}
+		selfRec := store.Record{ID: recID, Layer: layer, Scope: scope, Status: "active"}
+		autoIDs := findRelatedIDs(selfRec, cand, existingSlice, corpusToks, AutoLinkMin, AutoLinkMax, AutoLinkMaxPerRecord-len(related), skip)
+		related = append(related, autoIDs...)
+	}
+	if len(related) > 0 {
+		fm["related"] = related
+	}
 	if opts.Sensitivity == "private" && !priv.IsEncrypted(body) {
 		if recs := priv.RecipientsFromEnv(); len(recs) > 0 {
 			enc, eerr := priv.Encrypt(body, recs)
@@ -478,6 +504,7 @@ func Add(root string, rec store.Record, opts AddOptions) (AddResult, error) {
 		Path:         wr.Path,
 		Committed:    wr.Committed,
 		CommitReason: wr.CommitReason,
+		Related:      related,
 		Warnings:     warnings,
 	}
 
