@@ -148,7 +148,8 @@ func Export(root string, o ExportOptions, w io.Writer) (ExportResult, error) {
 			}
 		}
 	case "bundle":
-		if err := writeExportBundle(kept, w); err != nil {
+		sch, _ := schema.LoadSchema(root)
+		if err := writeExportBundle(kept, &sch, w); err != nil {
 			return res, err
 		}
 	case "md":
@@ -170,7 +171,7 @@ func Export(root string, o ExportOptions, w io.Writer) (ExportResult, error) {
 	return res, nil
 }
 
-func writeExportBundle(recs []store.Record, w io.Writer) error {
+func writeExportBundle(recs []store.Record, sch *schema.Schema, w io.Writer) error {
 	gw := gzip.NewWriter(w)
 	tw := tar.NewWriter(gw)
 	now := time.Now().UTC()
@@ -190,7 +191,13 @@ func writeExportBundle(recs []store.Record, w io.Writer) error {
 	for _, r := range recs {
 		rel := r.Rel
 		if rel == "" {
-			rel = r.Layer + "s/" + r.ID + ".md"
+			dir := r.Layer + "s"
+			if sch != nil {
+				if def, ok := sch.Layers[r.Layer]; ok && def.Dir != "" {
+					dir = def.Dir
+				}
+			}
+			rel = path.Join(dir, r.ID+".md")
 		}
 		data := []byte(codec.DumpFront(r.Front) + "\n" + strings.TrimLeft(r.Body, "\n"))
 		sum := sha256.Sum256(data)
@@ -272,6 +279,7 @@ func Import(root string, r io.Reader, o ImportOptions) (ImportResult, error) {
 			}
 		}
 
+		var changedRels []string
 		for idx, item := range incoming {
 			fm := normalizeFront(item.Front)
 			if item.ID != "" && strField(fm, "id") == "" {
@@ -288,6 +296,17 @@ func Import(root string, r io.Reader, o ImportOptions) (ImportResult, error) {
 			if layer == "" || scope == "" {
 				res.Blocked++
 				res.Errors = append(res.Errors, fmt.Sprintf("item #%d (%s): missing layer or scope", idx+1, recID))
+				continue
+			}
+			layerDef, ok := sch.Layers[layer]
+			if !ok || layerDef.Dir == "" {
+				res.Blocked++
+				res.Errors = append(res.Errors, fmt.Sprintf("item #%d (%s): unknown layer %q", idx+1, recID, layer))
+				continue
+			}
+			if cr := strField(fm, "created"); cr != "" && (strings.ContainsAny(cr, "/\\") || strings.Contains(cr, "..")) {
+				res.Blocked++
+				res.Errors = append(res.Errors, fmt.Sprintf("item #%d (%s): invalid created %q", idx+1, recID, cr))
 				continue
 			}
 
@@ -313,7 +332,14 @@ func Import(root string, r io.Reader, o ImportOptions) (ImportResult, error) {
 						if werr := rewriteRecord(existing.Path, body, fm); werr != nil {
 							return fmt.Errorf("domain: import overwrite %s: %w", recID, werr)
 						}
+						if existing.Rel != "" {
+							changedRels = append(changedRels, existing.Rel)
+						}
 					}
+					existing.Front = fm
+					existing.Body = body
+					byID[recID] = existing
+					bySHA[bodySHA+"|"+layer+"|"+scope] = existing
 					res.Overwritten++
 				case "supersede":
 					newID := codec.MakeID(layer, scope, title, body)
@@ -336,10 +362,21 @@ func Import(root string, r io.Reader, o ImportOptions) (ImportResult, error) {
 						if werr := rewriteRecord(existing.Path, existing.Body, oldFM); werr != nil {
 							return fmt.Errorf("domain: import supersede rewrite %s: %w", existing.ID, werr)
 						}
-						if werr := writeImportRecord(root, layer, strField(newFM, "created"), title, body, newFM); werr != nil {
+						rel, werr := writeImportRecord(root, layerDef.Dir, layer, strField(newFM, "created"), title, body, newFM)
+						if werr != nil {
 							return fmt.Errorf("domain: import supersede write %s: %w", newID, werr)
 						}
+						if existing.Rel != "" {
+							changedRels = append(changedRels, existing.Rel)
+						}
+						changedRels = append(changedRels, rel)
 					}
+					existing.Status = "superseded"
+					existing.Front["status"] = "superseded"
+					byID[existing.ID] = existing
+					newRec := store.Record{ID: newID, Layer: layer, Scope: scope, Status: "active", Front: newFM, Body: body}
+					byID[newID] = newRec
+					bySHA[bodySHA+"|"+layer+"|"+scope] = newRec
 					res.Superseded++
 				}
 				continue
@@ -350,20 +387,33 @@ func Import(root string, r io.Reader, o ImportOptions) (ImportResult, error) {
 				continue
 			}
 
-			if o.Apply {
-				if recID == "" {
-					fm["id"] = codec.MakeID(layer, scope, title, body)
-				}
-				if werr := writeImportRecord(root, layer, strField(fm, "created"), title, body, fm); werr != nil {
-					return fmt.Errorf("domain: import write %s: %w", strField(fm, "id"), werr)
-				}
+			if recID == "" {
+				recID = codec.MakeID(layer, scope, title, body)
+				fm["id"] = recID
 			}
+			if o.Apply {
+				rel, werr := writeImportRecord(root, layerDef.Dir, layer, strField(fm, "created"), title, body, fm)
+				if werr != nil {
+					return fmt.Errorf("domain: import write %s: %w", recID, werr)
+				}
+				changedRels = append(changedRels, rel)
+			}
+			addedRec := store.Record{ID: recID, Layer: layer, Scope: scope, Status: "active", Front: fm, Body: body}
+			byID[recID] = addedRec
+			bySHA[bodySHA+"|"+layer+"|"+scope] = addedRec
 			res.Added++
 		}
 
 		if o.Apply && (res.Added+res.Overwritten+res.Superseded) > 0 {
 			if rerr := ReindexRoot(root); rerr != nil {
 				return fmt.Errorf("domain: import applied changes but reindex failed: %w", rerr)
+			}
+			if !o.NoCommit {
+				for _, rel := range changedRels {
+					if cerr := store.CommitPath(root, rel, "mem: import "+rel); cerr != nil {
+						res.Warnings = append(res.Warnings, fmt.Sprintf("git commit %s: %v", rel, cerr))
+					}
+				}
 			}
 		}
 		return nil
@@ -446,6 +496,9 @@ func parseImportBundle(r io.Reader) ([]ExportRecord, error) {
 	if manifest == nil {
 		return nil, fmt.Errorf("domain: import bundle: missing manifest.json")
 	}
+	if len(rawFiles) != len(manifest.Files) {
+		return nil, fmt.Errorf("domain: import bundle: manifest lists %d files, archive has %d", len(manifest.Files), len(rawFiles))
+	}
 	out := make([]ExportRecord, 0, len(order))
 	for _, name := range order {
 		data := rawFiles[name]
@@ -479,7 +532,7 @@ func validateTarPath(name string) error {
 		return fmt.Errorf("domain: import bundle: unsafe tar path %q", name)
 	}
 	clean := path.Clean(strings.TrimPrefix(name, "./"))
-	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") {
 		return fmt.Errorf("domain: import bundle: path traversal rejected %q", name)
 	}
 	return nil
@@ -524,7 +577,7 @@ func normalizeFront(in map[string]any) codec.Frontmatter {
 	return out
 }
 
-func writeImportRecord(root, layer, created, title, body string, fm codec.Frontmatter) error {
+func writeImportRecord(root, layerDir, layer, created, title, body string, fm codec.Frontmatter) (string, error) {
 	if created == "" {
 		created = today()
 		fm["created"] = created
@@ -532,18 +585,34 @@ func writeImportRecord(root, layer, created, title, body string, fm codec.Frontm
 	if title == "" {
 		title = deriveAddTitle(body)
 	}
-	dir := layer + "s"
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
 	name := codec.Filename(layer, created, title)
-	target := filepath.Join(root, dir, name)
+	rel := filepath.Join(layerDir, name)
+	target := filepath.Join(absRoot, rel)
 	for n := 2; ; n++ {
 		if _, err := os.Stat(target); os.IsNotExist(err) {
 			break
 		}
-		target = filepath.Join(root, dir, codec.FilenameN(layer, created, title, n))
+		rel = filepath.Join(layerDir, codec.FilenameN(layer, created, title, n))
+		target = filepath.Join(absRoot, rel)
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		return err
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		return "", err
+	}
+	relCheck, err := filepath.Rel(absRoot, absTarget)
+	if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("domain: import: unsafe target path %q", target)
+	}
+	if err := os.MkdirAll(filepath.Dir(absTarget), 0o755); err != nil {
+		return "", err
 	}
 	text := codec.DumpFront(fm) + "\n" + strings.TrimLeft(body, "\n")
-	return store.AtomicWrite(target, []byte(text))
+	if err := store.AtomicWrite(absTarget, []byte(text)); err != nil {
+		return "", err
+	}
+	return filepath.ToSlash(relCheck), nil
 }

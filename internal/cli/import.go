@@ -5,6 +5,7 @@
 package cli
 
 import (
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -65,7 +66,13 @@ func cmdImport(e *Env, c command, argv []string) int {
 		if source == "bundle" && *path == "-" {
 			return e.usagef("source=bundle ไม่รองรับ stdin (-)")
 		}
-		return cmdImportTransfer(e, source, *path, *scope, *apply, *onConflict, *noCommit)
+		scopeOverride := ""
+		fs.Visit(func(fl *flag.Flag) {
+			if fl.Name == "scope" {
+				scopeOverride = *scope
+			}
+		})
+		return cmdImportTransfer(e, source, *path, scopeOverride, *apply, *onConflict, *noCommit)
 	}
 
 	var rows []kirocrewRow
@@ -233,14 +240,6 @@ func cmdImportTransfer(e *Env, format, srcPath, scopeOverride string, apply bool
 		defer f.Close()
 		r = f
 	}
-	// Only override scope when explicitly passed? Keep empty unless user passed non-default or pass ""?
-	// Note: flag default is "global", so only override if user didn't rely on original record scope?
-	// Actually for jsonl/bundle round-trip, preserve original scope unless --scope is explicitly set;
-	// here we pass "" when scopeOverride == "global" isn't distinguishable — better to keep "" in ImportOptions unless --scope-override is used, OR pass scopeOverride only if != "global".
-	// Let's keep scopeOverride as "" when it equals the default "global" so round-trips preserve project:* scopes.
-	if scopeOverride == "global" {
-		scopeOverride = ""
-	}
 	res, ierr := domain.Import(root, r, domain.ImportOptions{
 		Format:        format,
 		Apply:         apply,
@@ -254,6 +253,9 @@ func cmdImportTransfer(e *Env, format, srcPath, scopeOverride string, apply bool
 	mode := "dry-run"
 	if !res.DryRun {
 		mode = "apply"
+	}
+	for _, w := range res.Warnings {
+		fmt.Fprintf(e.Stderr, "mem import (%s): warn: %s\n", mode, w)
 	}
 	for _, msg := range res.Errors {
 		fmt.Fprintf(e.Stderr, "mem import (%s): %s\n", mode, msg)

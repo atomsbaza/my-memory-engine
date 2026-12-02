@@ -59,11 +59,11 @@ func cmdExport(e *Env, c command, argv []string) int {
 	if derr := os.MkdirAll(filepath.Dir(*dest), 0o755); derr != nil {
 		return e.fail(derr)
 	}
-	tmp := *dest + ".tmp"
-	f, ferr := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	f, ferr := os.CreateTemp(filepath.Dir(*dest), ".mem-export-*.tmp")
 	if ferr != nil {
 		return e.fail(ferr)
 	}
+	tmp := f.Name()
 	res, eerr := domain.Export(root, opts, f)
 	cerr := f.Close()
 	if eerr != nil {

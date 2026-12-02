@@ -138,6 +138,27 @@ func TestExportImportJSONLRoundTripAndConflicts(t *testing.T) {
 	if blkRes.Blocked != 1 {
 		t.Fatalf("expected Blocked=1 for secret leak, got %+v", blkRes)
 	}
+
+	// Knowledge layer lands in knowledge/ (not knowledges/), and in-batch duplicate is skipped.
+	knowLine := `{"schema_version":1,"id":"knowledge.1234abcd","front":{"id":"knowledge.1234abcd","layer":"knowledge","scope":"global","tags":["arch"],"status":"active","sensitivity":"internal","created":"2026-12-02"},"body":"canonical architecture note"}` + "\n"
+	dupBatch := knowLine + knowLine
+	batchRes, err := Import(dst, strings.NewReader(dupBatch), ImportOptions{Format: "jsonl", Apply: true, NoCommit: true})
+	if err != nil {
+		t.Fatalf("Import knowledge batch: %v", err)
+	}
+	if batchRes.Added != 1 || batchRes.Skipped != 1 {
+		t.Fatalf("expected Added=1 Skipped=1 for in-batch duplicate, got %+v", batchRes)
+	}
+	if matches, _ := filepath.Glob(filepath.Join(dst, "knowledge", "*.md")); len(matches) != 1 {
+		t.Fatalf("expected knowledge record under knowledge/, got %v", matches)
+	}
+
+	// Unknown / traversal layer is blocked.
+	evilLayer := `{"schema_version":1,"id":"lesson.evil0001","front":{"id":"lesson.evil0001","layer":"../../evil","scope":"global","status":"active","sensitivity":"internal","created":"2026-12-02"},"body":"evil"}` + "\n"
+	evilRes, err := Import(dst, strings.NewReader(evilLayer), ImportOptions{Format: "jsonl", Apply: true, NoCommit: true})
+	if err != nil || evilRes.Blocked != 1 {
+		t.Fatalf("expected Blocked=1 for traversal layer, got %+v err=%v", evilRes, err)
+	}
 }
 
 func TestExportImportBundleChecksumAndTraversal(t *testing.T) {
