@@ -49,14 +49,18 @@ mem-install
 | Area | What you get |
 |---|---|
 | **Record store** | Markdown + YAML frontmatter, one file per fact, in a git working tree. Layers: `rule`, `project`, `lesson`, `decision`, `handoff`, `knowledge` plus append-only `ops/`. IDs are content-addressed: `sha1(layer\|scope\|title\|body)[:8]`. |
-| **Hybrid retrieval** | SQLite FTS5 (BM25) + TF-IDF sparse vectors over 400-char chunks, fused with Reciprocal Rank Fusion (k=60). Byte-for-byte ranking parity with the Python baseline. |
-| **Lifecycle governance** | `archive` (retention score < threshold → cold storage), `promote` (lesson → rule when `uses ≥ N` and `successes == uses`), `compact` (old handoffs merged into knowledge records), `supersede`, `cite`. |
+| **Hybrid & graph retrieval** | SQLite FTS5 (BM25) + TF-IDF sparse vectors + optional dense embeddings + **HippoRAG-lite PPR** multi-hop graph stream, fused with Reciprocal Rank Fusion (k=60), plus built-in Thai dictionary word segmentation. |
+| **Point-in-time (`--as-of`)** | Bi-temporal filtering (`[valid_from, valid_to)` + `superseded_by` fallback) via `mem search --as-of YYYY-MM-DD`, `mem context --as-of`, and MCP `memory://context{?q,scope,budget,as_of}`. |
+| **Zettelkasten auto-linking** | Zero-LLM Jaccard band (`0.40–0.87`, cap 3) via `mem add --auto-link` and `mem maintain` to populate `related` edges for `mem links`, `mem graph`, and PPR traversal. |
+| **External vaults** | Read-only external markdown vault indexing (`mem ext add/list/rm/reindex/search`), `mem context --with-external`, `mem verify --check-external`, and MCP `memory://external`. |
+| **Export & Import** | `mem export` (`jsonl`, `.tar.gz` `bundle` + SHA256 `manifest.json`, `md`; skips `private`/`quarantine` by default) and `mem import jsonl\|bundle` (dry-run default, `store.GuardWith`, `--on-conflict skip\|overwrite\|supersede`). |
+| **Lifecycle governance** | `archive` (retention score < threshold → cold storage), `promote` (lesson → rule when `uses ≥ N` and `successes == uses`), `compact` (old handoffs merged into knowledge records), `maintain`, `supersede`, `cite`. |
 | **Decay** | Per-record `decay` (0–1) and layer-aware `half_life` (rule ∞, project 30d, handoff 3d, else 14d). Unreinforced facts sink; reinforced facts resist decay. |
 | **Write guards** | Secret scan, absolute-path refusal, PII regex (email/phone/SSN/card), prompt-injection warnings, near-duplicate block (jaccard ≥ 0.88) / warn band (0.60–0.88), atomicity limits (warn > 1500 chars, refuse > 8000 — suggest a `knowledge` pointer), knowledge layer requires ≥ 1 tag. Failures are observable — never silent. |
 | **Idempotent ingest** | Every record carries `content_sha256` over its normalized body (NFC, LF, trailing-space and blank-run collapse). Re-adding identical content is exit 0 naming the existing record instead of a dedup block; cross-scope duplicates warn. `review --stale` reports decay candidates read-only; `links/graph --mentions` opts into bare id mentions (off by default). |
 | **Hooks** | Three events (`session-start`, `user-prompt`, `stop`) × four output formats (`text`, `json`, `hermes`, `cursor`) × seven harness registries. Fail-open with a runtime log line; hooks always `exit 0` and never push. |
 | **MCP server** | 13 frozen tools over stdio JSON-RPC (`memory_context`, `memory_search`, `memory_show`, `memory_cite`, `memory_add`, `memory_list`, `memory_verify`, `memory_stats`, `memory_sync`, `memory_archive`, `memory_promote`, `memory_compact`, `memory_trace`) + the additive `memory_outcome` (SIM observed), plus read-only Resources and a bootstrap Prompt (see "MCP surfaces"). |
-| **Eval gate** | 30-pair golden corpus, recall@5 + MRR + threshold sweep + abstention (no-answer pairs must match nothing — precision must stay 1.0) + update accuracy (`kind:"update"` pairs must surface the current record while the superseded twin stays out of the top-k — floor 0.9), fail-closed against `eval/baseline.json`. Runs as a recurring gate on every engine change that can affect retrieval. |
+| **Eval gate** | 30-pair golden corpus, recall@5 + MRR + threshold sweep + abstention (precision 1.0) + update accuracy (`kind:"update"`, floor 0.9) + temporal accuracy (`kind:"temporal"` with `as_of`, floor 0.9), fail-closed against `eval/baseline.json`. |
 | **Sync** | Any git remote (GitHub / Bitbucket / self-hosted) through the git CLI. Opt-in per memory home, never `--force`, conflicts stop with a named file. |
 | **Observability** | `mem trace <query>` prints the RRF breakdown (fts/vec/scored ranks, retention score) plus per-layer context budgets; `mem stats` reports decay buckets and harness coverage. |
 | **Installer** | `mem-install` wires MCP for nine harnesses (claude, codex, gemini, opencode, cursor, hermes, omp, kiro-cli, qoder) plus hooks where supported — idempotent, byte-backup before every write, warns on `core.hooksPath`. |
@@ -69,11 +73,11 @@ go build -o bin/mem ./cmd/mem      # engine
 go build -o bin/mem-install ./cmd/mem-install   # harness installer
 go test ./...                       # 15 packages, all green
 
-./bin/mem --version                 # mem version 0.1.0 (single source of truth:
+./bin/mem --version                 # mem version 0.5.1 (single source of truth:
                                     # internal/version, also reported in the MCP handshake)
 ```
 
-Current release: **v0.1.0** (see git tags).
+Current release: **v0.5.1** (see git tags).
 
 No external services, no daemons, no runtime dependencies beyond the `git` CLI (used only for
 commits and explicit sync). Python 3 is **not** required.
@@ -85,13 +89,19 @@ commits and explicit sync). Python 3 is **not** required.
 export MEM_HOME=~/my-memory
 
 mem context                         # rules + scoped records + knowledge pointers (budgeted)
+mem context --as-of 2026-11-15      # point-in-time context snapshot
 mem search "fts5 ranking" --limit 5
-mem links lesson.1a2b0001          # how a record links to others (supersede chain, evidence, body refs)
+mem search "auth flow" --as-of 2026-11-15
+mem links lesson.1a2b0001          # how a record links to others (supersede chain, evidence, related, body refs)
 mem graph                           # self-contained offline HTML viewer of the whole corpus
 mem trace "security guard"          # RRF breakdown + layer allocation
-mem add --layer lesson --scope global --file - --title "..." < note.md
+mem add --layer lesson --scope global --auto-link --file - --title "..." < note.md
+mem maintain --dry-run              # consolidation pipeline (verify + compact + archive + auto-link)
+mem ext add obsidian ~/Obsidian\ Vault && mem ext reindex
+mem export --format bundle -o backup.tar.gz
+mem import bundle --path backup.tar.gz --apply --on-conflict supersede
 mem review --stale                  # staleness report: active records unused >= 90 days (read-only)
-mem verify                          # schema/secret/path/dup/index audit
+mem verify --check-external         # schema/secret/path/dup/index + external pointer audit
 mem stats                           # counts, sources, decay buckets, harness coverage
 mem archive --dry-run               # retention-based archival plan (--threshold F to retune)
 mem promote --dry-run               # lesson → rule candidates (--min-uses N, --force)
