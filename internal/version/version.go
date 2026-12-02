@@ -6,4 +6,4 @@ package version
 // Version is the semantic version of the engine binary. It is a constant on
 // purpose: releases are cut by tagging (vX.Y.Z) and bumping this line in the
 // same commit, which keeps the binary self-describing without ldflags.
-const Version = "0.1.0"
+const Version = "0.5.0"

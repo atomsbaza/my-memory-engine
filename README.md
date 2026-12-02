@@ -15,6 +15,35 @@ License: MIT (see LICENSE) · Language: Go 1.27 · Module: github.com/atomsbaza/
 S5 recall gate: recall@5 0.8667 · MRR 0.85 · 30 pairs · hook latency p50 61 ms (limit 150 ms)
 ```
 
+## Install
+
+### macOS / Linux / WSL2
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/atomsbaza/my-memory-engine/main/install.sh | sh
+```
+
+With one-step store init and harness registration (`claude`, `codex`, `gemini`, `opencode`, `cursor`, `hermes`, `omp`, `kiro`, `qoder`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/atomsbaza/my-memory-engine/main/install.sh | sh -s -- --with-init --install-harnesses
+```
+
+> **WSL2 tip:** Keep `~/my-memory` on the Linux filesystem (not `/mnt/c`) so SQLite WAL, `flock`, and git stay fast.
+
+### Windows (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/atomsbaza/my-memory-engine/main/install.ps1 | iex
+```
+
+Then initialize your store and wire harnesses:
+
+```powershell
+mem init
+mem-install
+```
+
 ## Features
 
 | Area | What you get |
