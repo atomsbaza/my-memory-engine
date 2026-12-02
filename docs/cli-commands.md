@@ -1,6 +1,6 @@
 # mem command surface
 
-29 commands: 21 legacy Python families + `init` + `doctor` + `embed` + `links` + `graph` + `outcome` + `ext` + `maintain`.
+30 commands: 21 legacy Python families + `init` + `doctor` + `embed` + `links` + `graph` + `outcome` + `ext` + `maintain` + `export`.
 
 Generated from `cli.Manifest()` — edit internal/cli/cli.go, not this file.
 
@@ -24,7 +24,8 @@ Generated from `cli.Manifest()` — edit internal/cli/cli.go, not this file.
 | `compact` | `[--days N] [--min-group N] [--dry-run]` | รวม handoff เก่าเป็น knowledge เดียวต่อ scope (sleep-time compaction) | legacy |
 | `render` | `[--agent A]... [--dry-run] [--print]` | อัปเดต pointer block ในไฟล์ของแต่ละ agent | legacy |
 | `sync` | `[-m MSG] [--no-push]` | commit + pull --rebase + push | legacy |
-| `import` | `<kirocrew|dir> [--path P] [--apply]` | ดึงความจำจากระบบอื่น (เข้า repo นี้) | legacy |
+| `import` | `<kirocrew|dir|jsonl|bundle> [--path P] [--apply]` | ดึงความจำจากระบบอื่น (เข้า repo นี้) | legacy |
+| `export` | `[--format jsonl|bundle|md] [-o FILE] [--scope S] [--layer L]... [--all] [--include-private]` | ส่งออกความจำ (jsonl/bundle/md; ข้าม private/quarantine โดย default) | engine |
 | `hook` | `--event E [--agent A] [--query Q] [--format F]` | entry point เดียวที่ harness เรียกเป็น hook | legacy |
 | `stats` | `[--json]` | สถิติ + ความครอบคลุมของแต่ละ harness | legacy |
 | `eval` | `[--days N] [--json] [--save-baseline] [--from-log] [--weights W]` | วัด recall@5/MRR/noise เทียบ eval/baseline.json (eval loop) | legacy |

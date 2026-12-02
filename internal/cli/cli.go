@@ -46,13 +46,13 @@ const (
 	// LegacyCommandCount is the Python baseline's add_parser count.
 	LegacyCommandCount = 21
 	// CommandCount is the full surface: 21 legacy families + init + doctor
-	// + embed + links + graph + outcome + ext + maintain.
-	CommandCount = LegacyCommandCount + 8
+	// + embed + links + graph + outcome + ext + maintain + export.
+	CommandCount = LegacyCommandCount + 9
 )
 
 // usage is the top-level usage line; mirrors Python mem's argparse banner with
 // the engine-only commands appended.
-const usage = "usage: mem [-h] [--home HOME] {context,search,list,show,links,graph,add,touch,cite,review,supersede,verify,reindex,archive,promote,compact,render,sync,import,hook,stats,eval,mcp,init,doctor,embed,outcome,ext,maintain} ..."
+const usage = "usage: mem [-h] [--home HOME] {context,search,list,show,links,graph,add,touch,cite,review,supersede,verify,reindex,archive,promote,compact,render,sync,import,export,hook,stats,eval,mcp,init,doctor,embed,outcome,ext,maintain} ..."
 
 // banner is the one-line description printed under usage.
 const banner = "portable agent memory (markdown + git)"
@@ -105,7 +105,8 @@ var commands = []command{
 	{Entry: Entry{Name: "compact", Args: "[--days N] [--min-group N] [--dry-run]", Help: "รวม handoff เก่าเป็น knowledge เดียวต่อ scope (sleep-time compaction)", Legacy: true}, run: cmdCompact},
 	{Entry: Entry{Name: "render", Args: "[--agent A]... [--dry-run] [--print]", Help: "อัปเดต pointer block ในไฟล์ของแต่ละ agent", Legacy: true}, run: cmdRender},
 	{Entry: Entry{Name: "sync", Args: "[-m MSG] [--no-push]", Help: "commit + pull --rebase + push", Legacy: true}, run: cmdSync},
-	{Entry: Entry{Name: "import", Args: "<kirocrew|dir> [--path P] [--apply]", Help: "ดึงความจำจากระบบอื่น (เข้า repo นี้)", Legacy: true}, run: cmdImport},
+	{Entry: Entry{Name: "import", Args: "<kirocrew|dir|jsonl|bundle> [--path P] [--apply]", Help: "ดึงความจำจากระบบอื่น (เข้า repo นี้)", Legacy: true}, run: cmdImport},
+	{Entry: Entry{Name: "export", Args: "[--format jsonl|bundle|md] [-o FILE] [--scope S] [--layer L]... [--all] [--include-private]", Help: "ส่งออกความจำ (jsonl/bundle/md; ข้าม private/quarantine โดย default)"}, run: cmdExport},
 	{Entry: Entry{Name: "hook", Args: "--event E [--agent A] [--query Q] [--format F]", Help: "entry point เดียวที่ harness เรียกเป็น hook", Legacy: true}, run: cmdHook},
 	{Entry: Entry{Name: "stats", Args: "[--json]", Help: "สถิติ + ความครอบคลุมของแต่ละ harness", Legacy: true}, run: cmdStats},
 	{Entry: Entry{Name: "eval", Args: "[--days N] [--json] [--save-baseline] [--from-log] [--weights W]", Help: "วัด recall@5/MRR/noise เทียบ eval/baseline.json (eval loop)", Legacy: true}, run: cmdEval},
