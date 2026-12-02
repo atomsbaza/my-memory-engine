@@ -5,7 +5,9 @@
 package cli
 
 import (
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,14 +49,31 @@ func cmdImport(e *Env, c command, argv []string) int {
 	ids := fs.String("ids", "", "เลือกเฉพาะ id ต้นทาง คั่นด้วย ,")
 	verbose := fs.Int("verbose", 15, "แสดงตัวอย่างกี่รายการ")
 	apply := fs.Bool("apply", false, "เขียนจริง (default = dry-run)")
+	onConflict := fs.String("on-conflict", "skip", "เมื่อ id ซ้ำ: skip | overwrite | supersede")
+	noCommit := fs.Bool("no-commit", false, "เขียนไฟล์แต่ไม่ commit (สำหรับ jsonl/bundle)")
 	args, code, stop := e.parseArgs(c, fs, argv)
 	if stop {
 		return code
 	}
-	if code, stop := e.needArgs(len(args), 1, "<kirocrew|dir>"); stop {
+	if code, stop := e.needArgs(len(args), 1, "<kirocrew|dir|jsonl|bundle>"); stop {
 		return code
 	}
 	source := args[0]
+	if source == "jsonl" || source == "bundle" {
+		if *path == "" {
+			return e.usagef("source=%s ต้องระบุ --path", source)
+		}
+		if source == "bundle" && *path == "-" {
+			return e.usagef("source=bundle ไม่รองรับ stdin (-)")
+		}
+		scopeOverride := ""
+		fs.Visit(func(fl *flag.Flag) {
+			if fl.Name == "scope" {
+				scopeOverride = *scope
+			}
+		})
+		return cmdImportTransfer(e, source, *path, scopeOverride, *apply, *onConflict, *noCommit)
+	}
 
 	var rows []kirocrewRow
 	var err error
@@ -67,7 +86,7 @@ func cmdImport(e *Env, c command, argv []string) int {
 		}
 		rows, err = readDirRows(*path, *sourceLabel, *scope)
 	default:
-		return e.usagef("source ที่รองรับ: kirocrew | dir")
+		return e.usagef("source ที่รองรับ: kirocrew | dir | jsonl | bundle")
 	}
 	if err != nil {
 		return e.fail(err)
@@ -199,6 +218,53 @@ func cmdImport(e *Env, c command, argv []string) int {
 		return e.fail(err)
 	}
 	fmt.Fprintf(e.Stdout, "เพิ่ม %d records\n", added)
+	return ExitOK
+}
+
+func cmdImportTransfer(e *Env, format, srcPath, scopeOverride string, apply bool, onConflict string, noCommit bool) int {
+	root, err := e.root()
+	if err != nil {
+		return e.fail(err)
+	}
+	var r io.Reader
+	if srcPath == "-" {
+		if e.Stdin == nil {
+			return e.usagef("stdin ว่าง")
+		}
+		r = e.Stdin
+	} else {
+		f, ferr := os.Open(srcPath)
+		if ferr != nil {
+			return e.fail(ferr)
+		}
+		defer f.Close()
+		r = f
+	}
+	res, ierr := domain.Import(root, r, domain.ImportOptions{
+		Format:        format,
+		Apply:         apply,
+		OnConflict:    onConflict,
+		ScopeOverride: scopeOverride,
+		NoCommit:      noCommit,
+	})
+	if ierr != nil {
+		return e.fail(ierr)
+	}
+	mode := "dry-run"
+	if !res.DryRun {
+		mode = "apply"
+	}
+	for _, w := range res.Warnings {
+		fmt.Fprintf(e.Stderr, "mem import (%s): warn: %s\n", mode, w)
+	}
+	for _, msg := range res.Errors {
+		fmt.Fprintf(e.Stderr, "mem import (%s): %s\n", mode, msg)
+	}
+	fmt.Fprintf(e.Stdout, "import %s (%s): total=%d added=%d skipped=%d overwritten=%d superseded=%d blocked=%d\n",
+		format, mode, res.Total, res.Added, res.Skipped, res.Overwritten, res.Superseded, res.Blocked)
+	if res.Blocked > 0 {
+		return ExitGuard
+	}
 	return ExitOK
 }
 
