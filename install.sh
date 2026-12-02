@@ -114,6 +114,10 @@ http_get() {
 	url="$1"
 	dest="$2"
 	token="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
+	case "$url" in
+		https://api.github.com/*) ;;
+		*) token="" ;;
+	esac
 	if command -v curl >/dev/null 2>&1; then
 		if [ -n "$token" ]; then
 			curl -fsSL -H "Authorization: Bearer $token" -o "$dest" "$url"
@@ -163,6 +167,7 @@ if [ -z "$VERSION" ]; then
 fi
 
 VER_NO_V="${VERSION#v}"
+VERSION="v${VER_NO_V}"
 ARCHIVE="mem_${VER_NO_V}_${OS}_${ARCH}.tar.gz"
 ARCHIVE_PATH="$TMP_DIR/$ARCHIVE"
 SUMS_PATH="$TMP_DIR/checksums.txt"
@@ -200,9 +205,16 @@ INST_BIN="$(find "$EXTRACT_DIR" -type f -name mem-install | head -n 1)"
 [ -n "$INST_BIN" ] || { echo "install.sh: mem-install binary not found in archive" >&2; exit 1; }
 
 mkdir -p "$INSTALL_DIR"
-cp "$MEM_BIN" "$INSTALL_DIR/mem"
-cp "$INST_BIN" "$INSTALL_DIR/mem-install"
-chmod 0755 "$INSTALL_DIR/mem" "$INSTALL_DIR/mem-install"
+install_bin() {
+	src="$1"
+	name="$2"
+	tmp_bin="$INSTALL_DIR/.${name}.tmp.$$"
+	cp "$src" "$tmp_bin"
+	chmod 0755 "$tmp_bin"
+	mv -f "$tmp_bin" "$INSTALL_DIR/$name"
+}
+install_bin "$MEM_BIN" "mem"
+install_bin "$INST_BIN" "mem-install"
 
 echo "Installed to $INSTALL_DIR:"
 "$INSTALL_DIR/mem" --version

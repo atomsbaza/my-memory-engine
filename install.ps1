@@ -36,11 +36,18 @@ $TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("mem-install-" + [System.
 New-Item -ItemType Directory -Force -Path $TmpDir | Out-Null
 
 try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
     if ([string]::IsNullOrWhiteSpace($Version)) {
         if (-not [string]::IsNullOrWhiteSpace($FromDir)) {
             throw "-Version is required when using -FromDir."
         }
-        $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{ "User-Agent" = "my-memory-engine-installer" }
+        $Headers = @{ "User-Agent" = "my-memory-engine-installer" }
+        $Token = if ($env:GITHUB_TOKEN) { $env:GITHUB_TOKEN } else { $env:GH_TOKEN }
+        if (-not [string]::IsNullOrWhiteSpace($Token)) {
+            $Headers["Authorization"] = "Bearer $Token"
+        }
+        $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers $Headers
         $Version = $Release.tag_name
         if ([string]::IsNullOrWhiteSpace($Version)) {
             throw "Failed to resolve latest release tag from GitHub."
@@ -48,6 +55,7 @@ try {
     }
 
     $VerNoV = $Version -replace "^v", ""
+    $Version = "v$VerNoV"
     $Archive = "mem_${VerNoV}_windows_amd64.zip"
     $ArchivePath = Join-Path $TmpDir $Archive
     $SumsPath = Join-Path $TmpDir "checksums.txt"
@@ -58,8 +66,8 @@ try {
     } else {
         $BaseUrl = "https://github.com/$Repo/releases/download/$Version"
         Write-Host "Downloading $Archive ($Version)..." -ForegroundColor Cyan
-        Invoke-WebRequest -Uri "$BaseUrl/$Archive" -OutFile $ArchivePath
-        Invoke-WebRequest -Uri "$BaseUrl/checksums.txt" -OutFile $SumsPath
+        Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/$Archive" -OutFile $ArchivePath
+        Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/checksums.txt" -OutFile $SumsPath
     }
 
     $ExpectedLine = Get-Content -Path $SumsPath | Where-Object { $_ -match "\s+(\./)?$([regex]::Escape($Archive))$" } | Select-Object -First 1
@@ -99,12 +107,15 @@ try {
 
     Write-Host "Installed to ${InstallDir}:" -ForegroundColor Green
     & (Join-Path $InstallDir "mem.exe") --version
+    if ($LASTEXITCODE -ne 0) { throw "mem.exe --version failed with exit code $LASTEXITCODE" }
 
     if ($WithInit -and -not (Test-Path (Join-Path $HOME "my-memory"))) {
         & (Join-Path $InstallDir "mem.exe") init
+        if ($LASTEXITCODE -ne 0) { throw "mem.exe init failed with exit code $LASTEXITCODE" }
     }
     if ($InstallHarnesses) {
         & (Join-Path $InstallDir "mem-install.exe")
+        if ($LASTEXITCODE -ne 0) { throw "mem-install.exe failed with exit code $LASTEXITCODE" }
     }
 }
 finally {
