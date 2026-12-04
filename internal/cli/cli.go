@@ -1,6 +1,6 @@
 // Package cli implements the mem command surface (design §6 "cli" row):
-// the 21 subcommands of the Python baseline plus `init`, `doctor` and
-// `embed`, their flags and their exit-code contract.
+// the 21 subcommands of the Python baseline plus 9 engine-only commands (30 total),
+// their flags and their exit-code contract.
 //
 // Exit-code contract (Python baseline mem; design §7 write path):
 //
@@ -63,7 +63,7 @@ type Entry struct {
 	Name   string
 	Args   string // argument synopsis without the leading command name
 	Help   string
-	Legacy bool // part of the frozen 18-command Python surface
+	Legacy bool // part of the frozen 21-command Python surface
 }
 
 // command is Entry plus the handler the router calls.
@@ -84,11 +84,11 @@ type Env struct {
 	Stderr io.Writer
 }
 
-// commands is the 27-command registry: the 21 legacy families in Python mem's
-// order, then the six engine-only commands.
+// commands is the 30-command registry: the 21 legacy families in Python mem's
+// order, plus the nine engine-only commands.
 var commands = []command{
-	{Entry: Entry{Name: "context", Args: "[--project P] [--scope S] [--query Q] [--budget N] [--no-touch] [--quiet]", Help: "ดึงความจำที่เกี่ยวข้องกับงาน", Legacy: true}, run: cmdContext},
-	{Entry: Entry{Name: "search", Args: "<query> [--scope S] [--layer L]... [--limit N] [--all] [--scores]", Help: "ค้น record", Legacy: true}, run: cmdSearch},
+	{Entry: Entry{Name: "context", Args: "[--project P] [--scope S] [--query Q] [--budget N] [--pack default|knapsack] [--as-of YYYY-MM-DD] [--with-external] [--no-touch] [--quiet]", Help: "ดึงความจำที่เกี่ยวข้องกับงาน", Legacy: true}, run: cmdContext},
+	{Entry: Entry{Name: "search", Args: "<query> [--scope S] [--layer L]... [--limit N] [--as-of YYYY-MM-DD] [--all] [--scores]", Help: "ค้น record", Legacy: true}, run: cmdSearch},
 	{Entry: Entry{Name: "list", Args: "[--layer L] [--scope S] [--limit N] [--all] [--status ST]", Help: "ไล่รายการ record", Legacy: true}, run: cmdList},
 	{Entry: Entry{Name: "show", Args: "[<id>] [--path P]", Help: "เปิด record เต็ม", Legacy: true}, run: cmdShow},
 	{Entry: Entry{Name: "links", Args: "<id> [--depth N] [--related] [--mentions] [--json]", Help: "ดูว่า record เชื่อมกับตัวอื่นอย่างไร (supersede chain, evidence, body refs, mention, dangling)"}, run: cmdLinks},
@@ -98,14 +98,14 @@ var commands = []command{
 	{Entry: Entry{Name: "cite", Args: "<id>", Help: "นับว่า record ถูกใช้จริง (uses +1)", Legacy: true}, run: cmdCite},
 	{Entry: Entry{Name: "review", Args: "<id> --evidence E หรือ --stale [--days N] [--limit N] [--json]", Help: "ปลด quarantine (ต้องมี --evidence) หรือรายงาน record เหลือที่ไม่ถูกใช้ (review --stale, read-only)", Legacy: true}, run: cmdReview},
 	{Entry: Entry{Name: "supersede", Args: "<old> --with <new> [--no-commit]", Help: "แทนที่ record เก่าด้วยอันใหม่", Legacy: true}, run: cmdSupersede},
-	{Entry: Entry{Name: "verify", Args: "", Help: "ตรวจ schema/secret/path/dup/index", Legacy: true}, run: cmdVerify},
-	{Entry: Entry{Name: "reindex", Args: "", Help: "สร้าง index ใหม่ (derived)", Legacy: true}, run: cmdReindex},
+	{Entry: Entry{Name: "verify", Args: "[--check-external]", Help: "ตรวจ schema/secret/path/dup/index", Legacy: true}, run: cmdVerify},
+	{Entry: Entry{Name: "reindex", Args: "[--full]", Help: "สร้าง index ใหม่ (derived)", Legacy: true}, run: cmdReindex},
 	{Entry: Entry{Name: "archive", Args: "[--threshold F] [--dry-run]", Help: "ย้าย record ที่ retention score ต่ำไป _archive/<layer>/ (status=archived)", Legacy: true}, run: cmdArchive},
 	{Entry: Entry{Name: "promote", Args: "[--min-uses N] [--force] [--dry-run] [--scan] [--notify]", Help: "เลื่อน lesson ที่พิสูจน์แล้วเป็น rule (uses/successes ผ่านเกณฑ์)", Legacy: true}, run: cmdPromote},
 	{Entry: Entry{Name: "compact", Args: "[--days N] [--min-group N] [--dry-run]", Help: "รวม handoff เก่าเป็น knowledge เดียวต่อ scope (sleep-time compaction)", Legacy: true}, run: cmdCompact},
 	{Entry: Entry{Name: "render", Args: "[--agent A]... [--dry-run] [--print]", Help: "อัปเดต pointer block ในไฟล์ของแต่ละ agent", Legacy: true}, run: cmdRender},
 	{Entry: Entry{Name: "sync", Args: "[-m MSG] [--no-push]", Help: "commit + pull --rebase + push", Legacy: true}, run: cmdSync},
-	{Entry: Entry{Name: "import", Args: "<kirocrew|dir|jsonl|bundle> [--path P] [--apply]", Help: "ดึงความจำจากระบบอื่น (เข้า repo นี้)", Legacy: true}, run: cmdImport},
+	{Entry: Entry{Name: "import", Args: "<kirocrew|dir|jsonl|bundle> [--path P] [--on-conflict skip|overwrite|supersede] [--apply]", Help: "ดึงความจำจากระบบอื่น (เข้า repo นี้)", Legacy: true}, run: cmdImport},
 	{Entry: Entry{Name: "export", Args: "[--format jsonl|bundle|md] [-o FILE] [--scope S] [--layer L]... [--all] [--include-private]", Help: "ส่งออกความจำ (jsonl/bundle/md; ข้าม private/quarantine โดย default)"}, run: cmdExport},
 	{Entry: Entry{Name: "hook", Args: "--event E [--agent A] [--query Q] [--format F]", Help: "entry point เดียวที่ harness เรียกเป็น hook", Legacy: true}, run: cmdHook},
 	{Entry: Entry{Name: "stats", Args: "[--json]", Help: "สถิติ + ความครอบคลุมของแต่ละ harness", Legacy: true}, run: cmdStats},
@@ -115,8 +115,8 @@ var commands = []command{
 	{Entry: Entry{Name: "doctor", Args: "", Help: "ตรวจความสอดคล้อง file ↔ index ↔ remote"}, run: cmdDoctor},
 	{Entry: Entry{Name: "embed", Args: "status | set <off|ollama> [--model M] [--base-url U]", Help: "ดู/ตั้ง embedding mode (off = default, ollama = semantic search ท้องถิ่น)"}, run: cmdEmbed},
 	{Entry: Entry{Name: "outcome", Args: "<id> [--fixed T] [--missed T] [--note T]", Help: "บันทึกผลที่วัดได้ของ record (observed = fixed/missed/note — SIM predicted vs observed; ไม่แตะ uses)"}, run: cmdOutcome},
-	{Entry: Entry{Name: "ext", Args: "add <name> <path> | list | rm <name> | reindex [<name>] | search <query>", Help: "จัดการและค้นหา external markdown vault index (read-only)"}, run: cmdExt},
-	{Entry: Entry{Name: "maintain", Args: "[--dry-run] [--json]", Help: "รัน sleep-time consolidation pipeline (verify + compact + archive + promote-scan + reindex)"}, run: cmdMaintain},
+	{Entry: Entry{Name: "ext", Args: "add <name> <path> | list [--json] | rm <name> | reindex [<name>] [--full] | search <query> [--vault V] [--limit N] [--json]", Help: "จัดการและค้นหา external markdown vault index (read-only)"}, run: cmdExt},
+	{Entry: Entry{Name: "maintain", Args: "[--dry-run] [--json]", Help: "รัน sleep-time consolidation pipeline (verify + compact + archive + promote-scan + auto-link + reindex)"}, run: cmdMaintain},
 }
 
 // Manifest returns the command surface in registry order. Exported for the
