@@ -34,6 +34,22 @@ jobs:
       # the bundled SQLite ever falls back to a non-FTS index on any OS.
       - name: FTS5 native probe
         run: go test ./internal/index/ -run TestSearchFTSSemantics -v -count=1
+      - name: Synthetic golden eval
+        run: go test ./internal/eval -v -count=1
+
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Personal-identifier hygiene gate
+        run: bash tools/hygiene-gate.sh
+      - name: Hygiene gate self-test
+        run: bash tools/hygiene-gate.sh --self-test
+      - name: GoReleaser config check
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          version: '~> v2'
+          args: check
 
   gitleaks:
     runs-on: ubuntu-latest

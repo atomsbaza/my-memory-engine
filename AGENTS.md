@@ -1,11 +1,9 @@
 # AGENTS.md
 
-Rules สำหรับทุกคน (human หรือ agent) ที่ทำงานใน repo นี้ — repo นี้ยังมีแต่ spec ยังไม่มีโค้ด
+Repository guide for `github.com/atomsbaza/my-memory-engine` (public Go 1.27 modular monolith, baseline `v0.5.1`).
 
-- **Spec ใน `docs/spec/` คือ contract** — `design.md` rev 5 + `plan.md` (37 tasks) ห้ามเปลี่ยน scope, phases, gates หรือ open questions เงียบ ๆ; ถ้าจะเปลี่ยนต้องมี explicit user decision และแก้ artifact ให้ตรงกัน
-- **Evidence discipline:** ห้ามอ้างผลที่ "วัดแล้ว" ถ้าไม่มี measurement อยู่บนดิสก์ — claim ที่ยังไม่ได้วัดต้องติดป้ายเป็น inference ไว้; ฝั่ง **Bun ไม่มี measured evidence** ห้ามยกระดับเป็น fact (`[DOC]`/`[ISSUE-REPORT]`/`[INFERENCE]` คงป้ายเดิม)
-- **Gates ข้ามไม่ได้:** ห้ามข้าม phase gate เพื่อให้ดูเขียว; ทุก task ต้องรัน verification command ของตัวเองและบันทึก **real exit code** ลงดิสก์ก่อนเริ่ม task ที่พึ่งพา
-- **Working artifacts ที่มีข้อมูล corpus จริง (spikes/parity/baseline) อยู่ใน private data repo `~/my-memory` เท่านั้น** — ห้าม commit เข้ามาที่นี่; `testdata/` ใน repo นี้เป็น synthetic + provenance label เท่านั้น
-- **ห้าม commit secrets, tokens หรือ private keys** · ห้าม AI attribution ใน commit message
-- **ห้ามสร้าง remote หรือ push** โดยไม่ได้รับคำสั่งชัดจาก owner — ต้องผ่าน P4 public gate (hygiene + gitleaks) และ owner approval ก่อน
-- **Verify on disk ก่อนบอกว่าอะไรเสร็จ** — รันคำสั่งจริงและอ่าน artifact จริง ไม่ใช่สรุปจากความจำหรือจากแชท
+- **Data boundary:** `testdata/` contains synthetic fixtures only; real corpus records, prompt logs, and private eval artifacts live in `~/my-memory` only. Never commit personal identifiers or absolute home paths (`bash tools/hygiene-gate.sh` must exit 0).
+- **CLI & MCP surface sync:** Any new CLI command or MCP tool/resource must update `internal/cli/cli.go`, `internal/cli/manifest.go`, `docs/cli-commands.md`, `internal/cli/cli_test.go`, `internal/mcp/mcp_test.go`, and `tests/mcp/contract_test.go` together.
+- **Testing rule:** Every new CLI flag or subcommand requires an integration test in `internal/cli/*_test.go` (do not rely solely on `internal/domain` or `internal/ext` unit tests).
+- **Git discipline:** Use an isolated feature branch and worktree per track. No AI attribution in commit messages, no secrets, and never push, tag, or open a PR without explicit owner confirmation.
+- **Verification before done:** Run `go test -short ./... -count=1`, `go test ./tests/perf -v -count=1`, `bash tools/hygiene-gate.sh`, and `goreleaser check` before claiming completion.

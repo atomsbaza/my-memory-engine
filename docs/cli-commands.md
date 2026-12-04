@@ -6,8 +6,8 @@ Generated from `cli.Manifest()` — edit internal/cli/cli.go, not this file.
 
 | command | synopsis | help | surface |
 |---|---|---|---|
-| `context` | `[--project P] [--scope S] [--query Q] [--budget N] [--no-touch] [--quiet]` | ดึงความจำที่เกี่ยวข้องกับงาน | legacy |
-| `search` | `<query> [--scope S] [--layer L]... [--limit N] [--all] [--scores]` | ค้น record | legacy |
+| `context` | `[--project P] [--scope S] [--query Q] [--budget N] [--pack default|knapsack] [--as-of YYYY-MM-DD] [--with-external] [--no-touch] [--quiet]` | ดึงความจำที่เกี่ยวข้องกับงาน | legacy |
+| `search` | `<query> [--scope S] [--layer L]... [--limit N] [--as-of YYYY-MM-DD] [--all] [--scores]` | ค้น record | legacy |
 | `list` | `[--layer L] [--scope S] [--limit N] [--all] [--status ST]` | ไล่รายการ record | legacy |
 | `show` | `[<id>] [--path P]` | เปิด record เต็ม | legacy |
 | `links` | `<id> [--depth N] [--related] [--mentions] [--json]` | ดูว่า record เชื่อมกับตัวอื่นอย่างไร (supersede chain, evidence, body refs, mention, dangling) | engine |
@@ -17,14 +17,14 @@ Generated from `cli.Manifest()` — edit internal/cli/cli.go, not this file.
 | `cite` | `<id>` | นับว่า record ถูกใช้จริง (uses +1) | legacy |
 | `review` | `<id> --evidence E หรือ --stale [--days N] [--limit N] [--json]` | ปลด quarantine (ต้องมี --evidence) หรือรายงาน record เหลือที่ไม่ถูกใช้ (review --stale, read-only) | legacy |
 | `supersede` | `<old> --with <new> [--no-commit]` | แทนที่ record เก่าด้วยอันใหม่ | legacy |
-| `verify` | `—` | ตรวจ schema/secret/path/dup/index | legacy |
-| `reindex` | `—` | สร้าง index ใหม่ (derived) | legacy |
+| `verify` | `[--check-external]` | ตรวจ schema/secret/path/dup/index | legacy |
+| `reindex` | `[--full]` | สร้าง index ใหม่ (derived) | legacy |
 | `archive` | `[--threshold F] [--dry-run]` | ย้าย record ที่ retention score ต่ำไป _archive/<layer>/ (status=archived) | legacy |
 | `promote` | `[--min-uses N] [--force] [--dry-run] [--scan] [--notify]` | เลื่อน lesson ที่พิสูจน์แล้วเป็น rule (uses/successes ผ่านเกณฑ์) | legacy |
 | `compact` | `[--days N] [--min-group N] [--dry-run]` | รวม handoff เก่าเป็น knowledge เดียวต่อ scope (sleep-time compaction) | legacy |
 | `render` | `[--agent A]... [--dry-run] [--print]` | อัปเดต pointer block ในไฟล์ของแต่ละ agent | legacy |
 | `sync` | `[-m MSG] [--no-push]` | commit + pull --rebase + push | legacy |
-| `import` | `<kirocrew|dir|jsonl|bundle> [--path P] [--apply]` | ดึงความจำจากระบบอื่น (เข้า repo นี้) | legacy |
+| `import` | `<kirocrew|dir|jsonl|bundle> [--path P] [--on-conflict skip|overwrite|supersede] [--apply]` | ดึงความจำจากระบบอื่น (เข้า repo นี้) | legacy |
 | `export` | `[--format jsonl|bundle|md] [-o FILE] [--scope S] [--layer L]... [--all] [--include-private]` | ส่งออกความจำ (jsonl/bundle/md; ข้าม private/quarantine โดย default) | engine |
 | `hook` | `--event E [--agent A] [--query Q] [--format F]` | entry point เดียวที่ harness เรียกเป็น hook | legacy |
 | `stats` | `[--json]` | สถิติ + ความครอบคลุมของแต่ละ harness | legacy |
@@ -34,7 +34,7 @@ Generated from `cli.Manifest()` — edit internal/cli/cli.go, not this file.
 | `doctor` | `—` | ตรวจความสอดคล้อง file ↔ index ↔ remote | engine |
 | `embed` | `status | set <off|ollama> [--model M] [--base-url U]` | ดู/ตั้ง embedding mode (off = default, ollama = semantic search ท้องถิ่น) | engine |
 | `outcome` | `<id> [--fixed T] [--missed T] [--note T]` | บันทึกผลที่วัดได้ของ record (observed = fixed/missed/note — SIM predicted vs observed; ไม่แตะ uses) | engine |
-| `ext` | `add <name> <path> | list | rm <name> | reindex [<name>] | search <query>` | จัดการและค้นหา external markdown vault index (read-only) | engine |
-| `maintain` | `[--dry-run] [--json]` | รัน sleep-time consolidation pipeline (verify + compact + archive + promote-scan + reindex) | engine |
+| `ext` | `add <name> <path> | list [--json] | rm <name> | reindex [<name>] [--full] | search <query> [--vault V] [--limit N] [--json]` | จัดการและค้นหา external markdown vault index (read-only) | engine |
+| `maintain` | `[--dry-run] [--json]` | รัน sleep-time consolidation pipeline (verify + compact + archive + promote-scan + auto-link + reindex) | engine |
 
 Exit codes: `0` success · `1` failed check/generic failure · `2` unsafe input or usage error · `3` conflict (dedup block, supersede misuse, sync rebase conflict).
