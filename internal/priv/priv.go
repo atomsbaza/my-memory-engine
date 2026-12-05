@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"filippo.io/age"
@@ -98,4 +99,43 @@ func Decrypt(ciphertext string, identities []age.Identity) (string, error) {
 		return "", fmt.Errorf("priv: read decrypted: %w", err)
 	}
 	return string(plain), nil
+}
+
+// DefaultKeyPath returns the default AGE secret key path under a memory home.
+func DefaultKeyPath(home string) string {
+	return filepath.Join(home, ".memory", "age.key")
+}
+
+// GenerateIdentity generates a fresh X25519 age keypair.
+func GenerateIdentity() (recipient string, secretKey string, err error) {
+	id, err := age.GenerateX25519Identity()
+	if err != nil {
+		return "", "", fmt.Errorf("priv: generate identity: %w", err)
+	}
+	return id.Recipient().String(), id.String(), nil
+}
+
+// WriteKeyFile writes secretKey to path with 0600 permissions, refusing to
+// overwrite an existing key file.
+func WriteKeyFile(path, secretKey string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("priv: mkdir key dir: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("priv: create key file %s: %w", path, err)
+	}
+	defer f.Close()
+	if _, err := io.WriteString(f, strings.TrimSpace(secretKey)+"\n"); err != nil {
+		return fmt.Errorf("priv: write key file: %w", err)
+	}
+	return nil
+}
+
+// PublicKeyFromIdentity extracts the public age1... recipient from an X25519 identity.
+func PublicKeyFromIdentity(id age.Identity) string {
+	if x, ok := id.(*age.X25519Identity); ok {
+		return x.Recipient().String()
+	}
+	return ""
 }

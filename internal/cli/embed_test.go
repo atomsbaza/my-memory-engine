@@ -197,3 +197,27 @@ func openIndexForTest(t *testing.T, home string) *index.Index {
 	}
 	return ix
 }
+
+func TestEmbedSetOpenAILocalAndLoopbackGuard(t *testing.T) {
+	home := bareHome(t)
+	// Remote URL must be refused with ExitGuard without modifying taxonomy.json.
+	code, _, stderr := runHome(t, home, "", "embed", "set", "openai-local", "--base-url", "https://api.openai.com/v1")
+	if code != ExitGuard || !strings.Contains(stderr, "loopback") {
+		t.Fatalf("remote base-url: code=%d stderr=%q, want ExitGuard + loopback", code, stderr)
+	}
+
+	// Valid loopback URL succeeds.
+	code, out, stderr := runHome(t, home, "", "embed", "set", "openai-local", "--model", "bge-m3")
+	mustCode(t, ExitOK, code, out, stderr, "embed set openai-local")
+	sch, err := schemaOfForTest(t, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sch.Embedding.Provider != "openai-local" || sch.Embedding.Model != "bge-m3" || sch.Embedding.BaseURL != "http://127.0.0.1:1234/v1" {
+		t.Fatalf("Embedding = %+v", sch.Embedding)
+	}
+
+	// Restore off.
+	code, _, stderr = runHome(t, home, "", "embed", "set", "off")
+	mustCode(t, ExitOK, code, "", stderr, "embed set off")
+}

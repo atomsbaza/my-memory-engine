@@ -20,7 +20,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/atomsbaza/my-memory-engine/internal/schema"
@@ -28,8 +30,9 @@ import (
 
 // Mode names accepted in schema/taxonomy.json's embedding block.
 const (
-	ModeOff    = schema.EmbeddingProviderOff
-	ModeOllama = schema.EmbeddingProviderOllama
+	ModeOff         = schema.EmbeddingProviderOff
+	ModeOllama      = schema.EmbeddingProviderOllama
+	ModeOpenAILocal = schema.EmbeddingProviderOpenAILocal
 
 	// DefaultModel is the embedding model used when the config block omits
 	// one. nomic-embed-text is a 768-dim local model (274 MB).
@@ -37,6 +40,9 @@ const (
 
 	// DefaultBaseURL is Ollama's default local listen address.
 	DefaultBaseURL = schema.EmbeddingDefaultBaseURL
+
+	// DefaultOpenAILocalBaseURL is the default loopback OpenAI-compatible URL.
+	DefaultOpenAILocalBaseURL = schema.EmbeddingOpenAILocalDefaultBaseURL
 
 	// MaxBatch is the most texts sent to Ollama in one /api/embed request.
 	MaxBatch = 64
@@ -70,6 +76,9 @@ func NewFromConfig(cfg Config) Provider {
 	case ModeOllama:
 		d := cfg.WithDefaults()
 		return NewOllama(d.BaseURL, d.Model)
+	case ModeOpenAILocal:
+		d := cfg.WithDefaults()
+		return NewOpenAILocal(d.BaseURL, d.Model)
 	default:
 		// An unknown provider is a config error, not a silent off — return
 		// the error as a provider whose first use fails loudly.
@@ -87,7 +96,7 @@ func (e errProvider) Model() string {
 }
 func (e errProvider) Dim() int { return 0 }
 func (e errProvider) Embed(context.Context, []string) ([][]float32, error) {
-	return nil, fmt.Errorf("embed: provider ไม่รู้จัก %q (รองรับ: off, ollama)", e.mode)
+	return nil, fmt.Errorf("embed: provider ไม่รู้จัก %q (รองรับ: off, ollama, openai-local)", e.mode)
 }
 
 // ---------------------------------------------------------------------------
@@ -217,4 +226,158 @@ func (o *Ollama) netError(err error) error {
 		return fmt.Errorf("embed: ollama ไม่ทำงาน — เปิดด้วย `brew services start ollama` หรือ `ollama serve` แล้วลองใหม่ (%s: %v)", o.baseURL, err)
 	}
 	return fmt.Errorf("embed: ollama %s: %w", o.baseURL, err)
+}
+
+// ---------------------------------------------------------------------------
+// OpenAI-compatible local provider (loopback-only, NFR-NET-01)
+// ---------------------------------------------------------------------------
+
+// ValidateLoopbackURL enforces NFR-NET-01: local embedders may talk only to
+// http/https endpoints on localhost or a loopback IP (127.0.0.0/8, ::1).
+func ValidateLoopbackURL(rawURL string) error {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return fmt.Errorf("embed: base_url ไม่ถูกต้อง %q: %w", rawURL, err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("embed: base_url ต้องเป็น http หรือ https (ได้ %q)", u.Scheme)
+	}
+	host := u.Hostname()
+	if host == "" {
+		return fmt.Errorf("embed: base_url ไม่มี host (%q)", rawURL)
+	}
+	if strings.EqualFold(host, "localhost") {
+		return nil
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return nil
+	}
+	return fmt.Errorf("embed: ไม่อนุญาต base_url ภายนอกเครื่อง %q (NFR-NET-01 อนุญาตเฉพาะ localhost / loopback เท่านั้น)", rawURL)
+}
+
+// OpenAILocal embeds texts via a loopback OpenAI-compatible /v1/embeddings server
+// (e.g. LM Studio, llama-server, vLLM).
+type OpenAILocal struct {
+	baseURL string
+	model   string
+	client  *http.Client
+	dim     atomic.Int64
+}
+
+// NewOpenAILocal returns a loopback OpenAI-compatible provider.
+func NewOpenAILocal(baseURL, model string) *OpenAILocal {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if baseURL == "" {
+		baseURL = DefaultOpenAILocalBaseURL
+	}
+	if model == "" {
+		model = DefaultModel
+	}
+	return &OpenAILocal{
+		baseURL: baseURL,
+		model:   model,
+		client:  &http.Client{Timeout: RequestTimeout},
+	}
+}
+
+func (o *OpenAILocal) Name() string  { return ModeOpenAILocal }
+func (o *OpenAILocal) Model() string { return o.model }
+func (o *OpenAILocal) Dim() int      { return int(o.dim.Load()) }
+
+func (o *OpenAILocal) Ping(ctx context.Context) error {
+	_, err := o.Embed(ctx, []string{"ping"})
+	return err
+}
+
+func (o *OpenAILocal) endpoint() string {
+	if strings.HasSuffix(o.baseURL, "/v1") {
+		return o.baseURL + "/embeddings"
+	}
+	return o.baseURL + "/v1/embeddings"
+}
+
+type openAIEmbedResponse struct {
+	Data []struct {
+		Index     int       `json:"index"`
+		Embedding []float32 `json:"embedding"`
+	} `json:"data"`
+}
+
+func (o *OpenAILocal) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	if err := ValidateLoopbackURL(o.baseURL); err != nil {
+		return nil, err
+	}
+	if len(texts) == 0 {
+		return nil, nil
+	}
+	out := make([][]float32, 0, len(texts))
+	for start := 0; start < len(texts); start += MaxBatch {
+		end := start + MaxBatch
+		if end > len(texts) {
+			end = len(texts)
+		}
+		vecs, err := o.embedBatch(ctx, texts[start:end])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, vecs...)
+	}
+	return out, nil
+}
+
+func (o *OpenAILocal) embedBatch(ctx context.Context, batch []string) ([][]float32, error) {
+	body, err := json.Marshal(embedRequest{Model: o.model, Input: batch})
+	if err != nil {
+		return nil, fmt.Errorf("embed: encode request: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.endpoint(), bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("embed: build request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := o.client.Do(req)
+	if err != nil {
+		var opErr *net.OpError
+		if errors.As(err, &opErr) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, fmt.Errorf("embed: openai-local ไม่ตอบสนองที่ %s (%v)", o.baseURL, err)
+		}
+		return nil, fmt.Errorf("embed: openai-local %s: %w", o.baseURL, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("embed: openai-local %s: HTTP %d", o.endpoint(), resp.StatusCode)
+	}
+	var er openAIEmbedResponse
+	if err := json.NewDecoder(resp.Body).Decode(&er); err != nil {
+		return nil, fmt.Errorf("embed: decode openai-local response: %w", err)
+	}
+	if len(er.Data) != len(batch) {
+		return nil, fmt.Errorf("embed: openai-local คืน %d vectors จาก %d inputs — ตอบไม่ครบ", len(er.Data), len(batch))
+	}
+	out := make([][]float32, len(batch))
+	seen := make([]bool, len(batch))
+	for _, item := range er.Data {
+		if item.Index < 0 || item.Index >= len(batch) {
+			return nil, fmt.Errorf("embed: openai-local index %d นอกช่วง [0,%d)", item.Index, len(batch))
+		}
+		if seen[item.Index] {
+			return nil, fmt.Errorf("embed: openai-local index ซ้ำ %d", item.Index)
+		}
+		if len(item.Embedding) == 0 {
+			return nil, fmt.Errorf("embed: openai-local คืน vector ว่าง (index %d)", item.Index)
+		}
+		curDim := int(o.dim.Load())
+		if curDim == 0 {
+			o.dim.CompareAndSwap(0, int64(len(item.Embedding)))
+			curDim = int(o.dim.Load())
+		}
+		if len(item.Embedding) != curDim {
+			return nil, fmt.Errorf("embed: openai-local คืน mixed dims (%d กับ %d)", curDim, len(item.Embedding))
+		}
+		seen[item.Index] = true
+		out[item.Index] = item.Embedding
+	}
+	return out, nil
 }

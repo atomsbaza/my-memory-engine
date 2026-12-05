@@ -734,3 +734,23 @@ func TestBiTemporalSupersedeAndContradictionVerify(t *testing.T) {
 		t.Fatalf("superseded record should have valid_to set, got empty")
 	}
 }
+
+func TestAddSourceNormalizationAndRejectWhitespace(t *testing.T) {
+	root := copyHome(t)
+	res, err := Add(root, store.Record{Layer: "lesson", Scope: "global", Body: "**Rule.** Trim agent source.\n**NOT.** keep spaces\n" + provenanceMarker},
+		AddOptions{Title: "Source trim", Source: "agent: oh-my-pi ", NoCommit: true})
+	if err != nil {
+		t.Fatalf("add with trimmed source: %v", err)
+	}
+	r := recByID(t, root, res.ID)
+	if got := strField(r.Front, "source"); got != "agent:oh-my-pi" {
+		t.Fatalf("source = %q, want agent:oh-my-pi", got)
+	}
+
+	// Internal whitespace in source must be refused with ExitGuard (code 2).
+	_, err = Add(root, store.Record{Layer: "lesson", Scope: "global", Body: "**Rule.** Bad source.\n**NOT.** space\n" + provenanceMarker},
+		AddOptions{Title: "Bad source", Source: "agent:foo bar", NoCommit: true})
+	if code, ok := AsError(err); !ok || code != 2 {
+		t.Fatalf("bad source err = %v (code %d), want code 2", err, code)
+	}
+}

@@ -153,6 +153,9 @@ func Verify(root string) (problems, warnings []string, err error) {
 		}
 
 		source := strField(r.Front, "source")
+		if strings.TrimSpace(source) != source || strings.ContainsAny(source, " \t\r\n") {
+			warnings = append(warnings, fmt.Sprintf("%s: source มีช่องว่างผิดรูป (%q)", r.Rel, source))
+		}
 		if r.Sensitivity == "quarantine" && !strings.HasPrefix(source, "external:") {
 			problems = append(problems, fmt.Sprintf("%s: sensitivity=quarantine ต้องมี source external:*", r.Rel))
 		}

@@ -64,3 +64,4 @@ Every written record carries `content_sha256` over its normalized body (NFC, LF,
 - `mem promote [--min-uses N] [--force] [--dry-run] [--scan]` — promotes proven lessons to rules or writes `ops/promotions-candidates.md`.
 - `mem compact [--days N] [--min-group N] [--dry-run]` — folds old handoffs into one `knowledge` record per scope.
 - `mem maintain [--dry-run] [--json]` — runs `verify` + `compact` + `archive` + `promote` scan + `AutoLink` + `reindex`.
+- `mem key init|status` — generates a `0600` X25519 AGE keypair (`.memory/age.key`) and checks `MEM_AGE_RECIPIENT`/`MEM_AGE_KEY_FILE` decryption health (also probed by `mem doctor`).

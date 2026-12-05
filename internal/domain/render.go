@@ -42,6 +42,7 @@ type ContextOptions struct {
 	Budgets      map[string]int
 	Scoring      *schema.Scoring
 	FTS          func(query string, limit int) ([]string, error)
+	LoadEdges    func() ([][2]string, error)
 	PackMode     string // "" (default legacy) | "knapsack" (3-tier greedy knapsack)
 	AsOf         string // optional YYYY-MM-DD point-in-time filter
 	ExternalHits []ExternalHit
@@ -189,20 +190,29 @@ func RenderContext(recs []store.Record, o ContextOptions) (string, []store.Recor
 	type layerSpec struct {
 		layer, title string
 	}
+	var loadEdges func() ([][2]string, error)
+	if o.LoadEdges != nil && o.Query != "" {
+		cachedEdges, eerr := o.LoadEdges()
+		if eerr != nil {
+			return "", nil, eerr
+		}
+		loadEdges = func() ([][2]string, error) { return cachedEdges, nil }
+	}
 	for _, spec := range []layerSpec{
 		{"lesson", "Lessons"},
 		{"decision", "Decisions"},
 		{"handoff", "Handoffs (ยังไม่หมดอายุ)"},
 	} {
 		picked, err := SelectFrom(recs, SelectOptions{
-			Scope:   o.Scope,
-			Layers:  []string{spec.layer},
-			Query:   o.Query,
-			Limit:   12,
-			AsOf:    o.AsOf,
-			Scoring: o.Scoring,
-			FTS:     o.FTS,
-			Indexed: o.Indexed,
+			Scope:     o.Scope,
+			Layers:    []string{spec.layer},
+			Query:     o.Query,
+			Limit:     12,
+			AsOf:      o.AsOf,
+			Scoring:   o.Scoring,
+			FTS:       o.FTS,
+			LoadEdges: loadEdges,
+			Indexed:   o.Indexed,
 		})
 		if err != nil {
 			return "", nil, err

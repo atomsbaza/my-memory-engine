@@ -159,7 +159,11 @@ func (e *Env) embedStatus(c command, argv []string) int {
 
 	reachable := ""
 	var probeDim int
-	if p, ok := embed.NewFromConfig(cfg).(*embed.Ollama); ok {
+	type pinger interface {
+		Ping(context.Context) error
+		Dim() int
+	}
+	if p, ok := embed.NewFromConfig(cfg).(pinger); ok && p != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if perr := p.Ping(ctx); perr != nil {
@@ -197,7 +201,10 @@ func (e *Env) embedStatus(c command, argv []string) int {
 			},
 		}
 		if reachable != "" {
-			payload["ollama_reachable"] = reachable == "yes"
+			payload["reachable"] = reachable == "yes"
+			if cfg.Provider == embed.ModeOllama {
+				payload["ollama_reachable"] = reachable == "yes"
+			}
 		}
 		enc := json.NewEncoder(e.Stdout)
 		enc.SetIndent("", "  ")
@@ -219,7 +226,7 @@ func (e *Env) embedStatus(c command, argv []string) int {
 		fmt.Fprintln(e.Stdout, "dim:      unknown (ยังไม่เคย embed)")
 	}
 	if cfg.Enabled() {
-		fmt.Fprintf(e.Stdout, "ollama:   %s\n", reachable)
+		fmt.Fprintf(e.Stdout, "%-9s %s\n", cfg.Provider+":", reachable)
 	}
 	fmt.Fprintf(e.Stdout, "index:    %d records · ", recCount)
 	if hasEmb {
@@ -249,8 +256,8 @@ func (e *Env) embedSet(c command, argv []string) int {
 		return code
 	}
 	mode := strings.ToLower(strings.TrimSpace(args[0]))
-	if mode != embed.ModeOff && mode != embed.ModeOllama {
-		fmt.Fprintf(e.Stderr, "mem embed set: mode ต้องเป็น off หรือ ollama ไม่ใช่ %q\n", args[0])
+	if mode != embed.ModeOff && mode != embed.ModeOllama && mode != embed.ModeOpenAILocal {
+		fmt.Fprintf(e.Stderr, "mem embed set: mode ต้องเป็น off, ollama หรือ openai-local ไม่ใช่ %q\n", args[0])
 		return ExitGuard
 	}
 	root, err := e.root()
@@ -265,8 +272,14 @@ func (e *Env) embedSet(c command, argv []string) int {
 	}
 
 	var block *embed.Config
-	if mode == embed.ModeOllama {
-		b := embed.Config{Provider: embed.ModeOllama, Model: *model, BaseURL: *baseURL}.WithDefaults()
+	if mode != embed.ModeOff {
+		b := embed.Config{Provider: mode, Model: *model, BaseURL: *baseURL}.WithDefaults()
+		if mode == embed.ModeOpenAILocal {
+			if verr := embed.ValidateLoopbackURL(b.BaseURL); verr != nil {
+				fmt.Fprintf(e.Stderr, "mem: %s\n", verr)
+				return ExitGuard
+			}
+		}
 		block = &b
 	}
 
@@ -290,7 +303,7 @@ func (e *Env) embedSet(c command, argv []string) int {
 		fmt.Fprintf(e.Stdout, "  base_url: %s -> %s\n", embOrDash(old.BaseURL), newCfg.BaseURL)
 	}
 	if newCfg.Enabled() {
-		fmt.Fprintf(e.Stdout, "ต่อไป: `mem reindex` สร้าง dense index (ต้องมี ollama กับ model %s ในเครื่อง)\n", newCfg.Model)
+		fmt.Fprintf(e.Stdout, "ต่อไป: `mem reindex` สร้าง dense index (ต้องมี %s กับ model %s ในเครื่อง)\n", newCfg.Provider, newCfg.Model)
 	} else {
 		fmt.Fprintln(e.Stdout, "ต่อไป: `mem reindex` ลบ emb table ออกจาก index (off mode)")
 	}

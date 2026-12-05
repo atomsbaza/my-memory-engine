@@ -206,3 +206,70 @@ func TestOllamaDefaults(t *testing.T) {
 	}
 	_ = math.Abs(0) // keep math import honest for future numeric probes
 }
+
+func TestValidateLoopbackURL(t *testing.T) {
+	for _, okURL := range []string{
+		"http://127.0.0.1:1234/v1",
+		"http://localhost:8080",
+		"https://[::1]:8443/v1",
+	} {
+		if err := ValidateLoopbackURL(okURL); err != nil {
+			t.Errorf("ValidateLoopbackURL(%q) = %v, want nil", okURL, err)
+		}
+	}
+	for _, badURL := range []string{
+		"https://api.openai.com/v1",
+		"http://192.168.1.5:1234/v1",
+		"ftp://127.0.0.1:1234/v1",
+		"http://",
+	} {
+		if err := ValidateLoopbackURL(badURL); err == nil {
+			t.Errorf("ValidateLoopbackURL(%q) = nil, want error", badURL)
+		}
+	}
+}
+
+func TestOpenAILocalEmbedOutOfOrderAndGuards(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/embeddings" {
+			http.NotFound(w, r)
+			return
+		}
+		var req embedRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		// Return items in reverse order to test index mapping.
+		type item struct {
+			Index     int       `json:"index"`
+			Embedding []float32 `json:"embedding"`
+		}
+		data := make([]item, 0, len(req.Input))
+		for i := len(req.Input) - 1; i >= 0; i-- {
+			data = append(data, item{Index: i, Embedding: []float32{float32(i + 1), 0.5}})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	}))
+	defer srv.Close()
+
+	p := NewFromConfig(schema.EmbeddingConfig{Provider: "openai-local", BaseURL: srv.URL, Model: "local-bge"})
+	ol, ok := p.(*OpenAILocal)
+	if !ok {
+		t.Fatalf("NewFromConfig returned %T, want *OpenAILocal", p)
+	}
+	vecs, err := ol.Embed(context.Background(), []string{"first", "second"})
+	if err != nil {
+		t.Fatalf("Embed: %v", err)
+	}
+	if len(vecs) != 2 || vecs[0][0] != 1 || vecs[1][0] != 2 || ol.Dim() != 2 {
+		t.Fatalf("unexpected vecs/dim: vecs=%v dim=%d", vecs, ol.Dim())
+	}
+
+	// Non-loopback URL must be refused before any network attempt.
+	remote := NewOpenAILocal("https://api.openai.com/v1", "text-embedding-3-small")
+	if _, err := remote.Embed(context.Background(), []string{"x"}); err == nil || !strings.Contains(err.Error(), "loopback") {
+		t.Fatalf("remote URL error = %v, want loopback refusal", err)
+	}
+}

@@ -277,3 +277,29 @@ func TestEvalEmptyGolden(t *testing.T) {
 		t.Fatalf("eval output = %q", out)
 	}
 }
+
+func TestStatsIncludesKiroAndQoderWhenWritesExist(t *testing.T) {
+	home := fixtureHome(t)
+	note := filepath.Join(t.TempDir(), "k.md")
+	if err := os.WriteFile(note, []byte("**Rule.** Kiro rule.\n**NOT.** skip.\n**Evidence.** test\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, stderr := runHome(t, home, "", "add", "--no-commit", "--layer", "lesson", "--scope", "global", "--source", "agent:kiro", "--file", note)
+	mustCode(t, ExitOK, code, out, stderr, "add kiro")
+
+	code, out, stderr = runHome(t, home, "", "stats", "--json")
+	mustCode(t, ExitOK, code, out, stderr, "stats --json")
+	var payload statsPayload
+	if err := json.Unmarshal([]byte(out), &payload); err != nil {
+		t.Fatalf("stats --json: %v", err)
+	}
+	foundKiro := false
+	for _, h := range payload.Harness {
+		if h.Agent == "kiro" && h.Writes == 1 && h.MCP == "my-memory" {
+			foundKiro = true
+		}
+	}
+	if !foundKiro {
+		t.Fatalf("expected kiro harness row with 1 write, got %+v", payload.Harness)
+	}
+}

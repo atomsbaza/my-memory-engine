@@ -119,7 +119,7 @@ func cmdSearch(e *Env, c command, argv []string) int {
 	if err != nil {
 		return e.fail(err)
 	}
-	fts, closer, err := e.ftsSeam(root, true)
+	fts, loadEdges, closer, err := e.ftsSeam(root, true)
 	if err != nil {
 		return e.fail(err)
 	}
@@ -150,6 +150,7 @@ func cmdSearch(e *Env, c command, argv []string) int {
 		Scoring:           &scoring,
 		FTS:               fts,
 		Dense:             dense,
+		LoadEdges:         loadEdges,
 		Indexed:           fts != nil,
 		Breakdown:         bd,
 	})
@@ -559,6 +560,27 @@ func cmdStats(e *Env, c command, argv []string) int {
 		})
 		if a.Mode != "pull" && payload.BySource[key] == 0 {
 			payload.NeverWrote = append(payload.NeverWrote, a.Name)
+		}
+	}
+	seenAgents := make(map[string]bool, len(agents))
+	for _, a := range agents {
+		seenAgents[a.Name] = true
+	}
+	for _, name := range []string{"kiro", "qoder"} {
+		if seenAgents[name] {
+			continue
+		}
+		key := "agent:" + name
+		if payload.BySource[key] > 0 {
+			payload.Harness = append(payload.Harness, harnessStat{
+				Agent:       name,
+				Mode:        "mcp",
+				Instruction: "—",
+				MCP:         "my-memory",
+				Writes:      payload.BySource[key],
+				Newest:      payload.NewestBySource[key],
+				Hooks:       "—",
+			})
 		}
 	}
 
