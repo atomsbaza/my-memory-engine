@@ -58,10 +58,10 @@ go build -o bin/mem ./cmd/mem                  # engine
 go build -o bin/mem-install ./cmd/mem-install  # harness installer
 go test ./...                                  # full test suite
 
-./bin/mem --version                            # mem version 0.5.1
+./bin/mem --version                            # mem version 0.6.0
 ```
 
-Current release: **v0.5.1** (see git tags). No runtime dependencies beyond `git` (used only for commits and explicit `mem sync`).
+Current release: **v0.6.0** (see [CHANGELOG.md](CHANGELOG.md) and git tags). No runtime dependencies beyond `git` (used only for commits and explicit `mem sync`).
 
 ## Usage
 
@@ -89,7 +89,7 @@ See [`docs/advanced-usage.md`](docs/advanced-usage.md) for MCP surfaces, SIM rul
 
 ## Architecture
 
-Single modular-monolith binary; CLI, MCP, and hook entrypoints all share the same `domain` layer. Markdown in the data repo is canonical; `.memory/` (SQLite index) is derived and rebuildable. Network access exists only in `mem sync`, `mem embed` (local Ollama `127.0.0.1:11434`), and `install.sh`/`install.ps1`.
+Single modular-monolith binary; CLI, MCP, and hook entrypoints all share the same `domain` layer. Markdown in the data repo is canonical; `.memory/` (SQLite index) is derived and rebuildable. Network access exists only in `mem sync`, `mem embed` (loopback `ollama` / `openai-local`), `mem upgrade`, and `install.sh`/`install.ps1`.
 
 ```
 harness (claude, omp, …)
@@ -127,6 +127,7 @@ Revert anytime with `mem embed set off && mem reindex`.
 
 ## Docs
 
+- [`CHANGELOG.md`](CHANGELOG.md) — release notes and version history
 - [`docs/cli-commands.md`](docs/cli-commands.md) — 32-command CLI reference
 - [`docs/advanced-usage.md`](docs/advanced-usage.md) — MCP surfaces, SIM rules, lifecycle, and internals
 - [`docs/spec/design.md`](docs/spec/design.md) — architecture design spec

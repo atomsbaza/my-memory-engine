@@ -1,6 +1,7 @@
 # v0.6.0 Roadmap — Agent-First Parity & Zero-Python Operations
 
 Baseline: `v0.5.1` (`github.com/atomsbaza/my-memory-engine`).
+Status: Completed in `v0.6.0` (see `CHANGELOG.md`).
 
 ```mermaid
 flowchart LR
