@@ -32,7 +32,8 @@ Then initialize your store and wire harnesses:
 
 ```powershell
 mem init
-mem-install
+mem-install --all --yes
+mem-install --schedule --yes --git-hooks --yes
 ```
 
 ## Features
@@ -80,10 +81,11 @@ mem ext add obsidian ~/Obsidian\ Vault && mem ext reindex
 mem export --format bundle -o backup.tar.gz
 mem import bundle --path backup.tar.gz --apply --on-conflict supersede
 mem verify --check-external                    # schema/secret/path/dup/index + external pointers
+mem upgrade --check                            # check GitHub Releases (verifies SHA-256 on upgrade)
 mem stats
 ```
 
-See [`docs/advanced-usage.md`](docs/advanced-usage.md) for MCP surfaces, SIM rules, staleness/mentions, idempotent ingest, and lifecycle details, and [`docs/cli-commands.md`](docs/cli-commands.md) for the full 31-command reference.
+See [`docs/advanced-usage.md`](docs/advanced-usage.md) for MCP surfaces, SIM rules, staleness/mentions, idempotent ingest, and lifecycle details, and [`docs/cli-commands.md`](docs/cli-commands.md) for the full 32-command reference.
 
 ## Architecture
 
@@ -125,6 +127,6 @@ Revert anytime with `mem embed set off && mem reindex`.
 
 ## Docs
 
-- [`docs/cli-commands.md`](docs/cli-commands.md) — 31-command CLI reference
+- [`docs/cli-commands.md`](docs/cli-commands.md) — 32-command CLI reference
 - [`docs/advanced-usage.md`](docs/advanced-usage.md) — MCP surfaces, SIM rules, lifecycle, and internals
 - [`docs/spec/design.md`](docs/spec/design.md) — architecture design spec

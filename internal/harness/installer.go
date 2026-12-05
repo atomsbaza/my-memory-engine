@@ -64,6 +64,15 @@ type Options struct {
 
 	// Now is the clock used for backup suffixes. Default: time.Now.
 	Now func() time.Time
+
+	// OS selects the schedule target ("darwin", "linux", "windows"). Default: runtime.GOOS.
+	OS string
+
+	// MemHome is the memory data repo root. Default: <Home>/my-memory.
+	MemHome string
+
+	// BackupDir is the target directory for scheduled bundle backups. Default: <MemHome>/.memory/backups.
+	BackupDir string
 }
 
 // Installer plans and applies the my-memory wiring for one user home.
@@ -98,6 +107,15 @@ func New(opt Options) *Installer {
 	}
 	if opt.Now == nil {
 		opt.Now = time.Now
+	}
+	if opt.OS == "" {
+		opt.OS = runtime.GOOS
+	}
+	if opt.MemHome == "" && opt.Home != "" {
+		opt.MemHome = filepath.Join(opt.Home, "my-memory")
+	}
+	if opt.BackupDir == "" && opt.MemHome != "" {
+		opt.BackupDir = filepath.Join(opt.MemHome, ".memory", "backups")
 	}
 	if opt.Out == nil {
 		opt.Out = io.Discard
@@ -597,6 +615,11 @@ func (i *Installer) DryRun() error {
 // Apply writes the selected configurations, backing up every file first.
 // Partial failure keeps going; the joined error reports every failed step.
 func (i *Installer) Apply(mcp, hooks bool) error {
+	return i.ApplySelected(mcp, hooks, false, false)
+}
+
+// ApplySelected writes the selected configurations (MCP, hooks, schedule, git-hooks).
+func (i *Installer) ApplySelected(mcp, hooks, schedule, gitHooks bool) error {
 	i.errors = nil // an Installer is one run; never leak a previous run's failures
 	if mcp {
 		i.mcpSection(false)
@@ -604,14 +627,22 @@ func (i *Installer) Apply(mcp, hooks bool) error {
 	if hooks {
 		i.hooksSection(false)
 	}
+	if schedule {
+		i.scheduleSection(false)
+	}
+	if gitHooks {
+		i.gitHooksSection(false)
+	}
 	i.say("")
 	i.say("ตรวจว่าทุก harness ทำงานจริง:")
 	i.say("  %s stats            # ใครเคยเขียน record บ้าง (writes = 0 คือยังไม่ต่อจริง)", i.opt.MemBin)
 	return errors.Join(i.errors...)
 }
 
-// install drives both sections for a dry run.
+// install drives all sections for a dry run.
 func (i *Installer) install(dry bool) {
 	i.mcpSection(dry)
 	i.hooksSection(dry)
+	i.scheduleSection(dry)
+	i.gitHooksSection(dry)
 }

@@ -1,6 +1,6 @@
 # mem command surface
 
-31 commands: 21 legacy Python families + `init` + `doctor` + `embed` + `links` + `graph` + `outcome` + `ext` + `maintain` + `export` + `key`.
+32 commands: 21 legacy Python families + `init` + `doctor` + `embed` + `links` + `graph` + `outcome` + `ext` + `maintain` + `export` + `key` + `upgrade`.
 
 Generated from `cli.Manifest()` — edit internal/cli/cli.go, not this file.
 
@@ -37,5 +37,6 @@ Generated from `cli.Manifest()` — edit internal/cli/cli.go, not this file.
 | `ext` | `add <name> <path> | list [--json] | rm <name> | reindex [<name>] [--full] | search <query> [--vault V] [--limit N] [--json]` | จัดการและค้นหา external markdown vault index (read-only) | engine |
 | `maintain` | `[--dry-run] [--json]` | รัน sleep-time consolidation pipeline (verify + compact + archive + promote-scan + auto-link + reindex) | engine |
 | `key` | `init [--out FILE] | status [--json]` | จัดการ AGE keypair สำหรับ record ที่ sensitivity=private | engine |
+| `upgrade` | `[--check] [--version vX.Y.Z] [--dir DIR]` | ตรวจและอัปเดต binary mem/mem-install จาก GitHub Releases (ตรวจ SHA-256) | engine |
 
 Exit codes: `0` success · `1` failed check/generic failure · `2` unsafe input or usage error · `3` conflict (dedup block, supersede misuse, sync rebase conflict).

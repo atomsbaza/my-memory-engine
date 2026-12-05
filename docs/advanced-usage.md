@@ -65,3 +65,5 @@ Every written record carries `content_sha256` over its normalized body (NFC, LF,
 - `mem compact [--days N] [--min-group N] [--dry-run]` — folds old handoffs into one `knowledge` record per scope.
 - `mem maintain [--dry-run] [--json]` — runs `verify` + `compact` + `archive` + `promote` scan + `AutoLink` + `reindex`.
 - `mem key init|status` — generates a `0600` X25519 AGE keypair (`.memory/age.key`) and checks `MEM_AGE_RECIPIENT`/`MEM_AGE_KEY_FILE` decryption health (also probed by `mem doctor`).
+- `mem upgrade [--check] [--version vX.Y.Z] [--dir DIR]` — checks GitHub Releases and atomically replaces `mem`/`mem-install` after SHA-256 verification against `checksums.txt`.
+- `mem-install --schedule --yes` / `--git-hooks --yes` — installs daily `mem maintain` + bundle backup schedules (launchd / systemd user timer / Windows Task Scheduler) and `pre-commit`/`pre-push` verification hooks into `--mem-home`.
