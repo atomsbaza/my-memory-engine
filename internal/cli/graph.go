@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/atomsbaza/my-memory-engine/internal/domain"
 	"github.com/atomsbaza/my-memory-engine/internal/store"
 )
 
@@ -169,7 +170,7 @@ func buildGraphPayload(recs []store.Record, o graphOptions) *graphPayload {
 		}
 	}
 	for _, r := range kept {
-		for _, ref := range linksOutboundAll(r, o.mentions) {
+		for _, ref := range domain.LinksOutboundAll(r, o.mentions) {
 			if !exists[ref.ID] {
 				// Referenced but missing from the whole corpus (not merely
 				// filtered out): a dangling ghost node plus its edge.
@@ -191,7 +192,7 @@ func buildGraphPayload(recs []store.Record, o graphOptions) *graphPayload {
 	}
 	if o.related {
 		for _, r := range kept {
-			rel := relatedRecords(kept, r)
+			rel := domain.RelatedRecords(kept, r)
 			for _, id := range rel.SameScope {
 				addEdge(r.ID, id, "related-scope")
 			}

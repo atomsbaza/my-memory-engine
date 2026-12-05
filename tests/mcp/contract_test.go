@@ -898,3 +898,46 @@ func sameJSON(t *testing.T, a, b []byte) bool {
 	}
 	return reflect.DeepEqual(va, vb)
 }
+
+// TestV06AdditiveToolsOverStdio exercises the v0.6 additive tools and
+// optional SIM/temporal fields over the real `mem mcp` stdio process,
+// asserting stdout purity.
+func TestV06AdditiveToolsOverStdio(t *testing.T) {
+	home := fixtureHome(t)
+	cmd := exec.Command("git", "-C", home, "init", "-q")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git init fixture home: %v: %s", err, out)
+	}
+
+	s := runMCP(t, home, append(initialize(),
+		call(2, "memory_links", map[string]any{"id": "rule.aaaa0001", "json": true}),
+		call(3, "memory_review", map[string]any{"stale": true, "days": 0, "json": true}),
+		call(4, "memory_maintain", map[string]any{"json": true}),
+		call(5, "memory_add", map[string]any{
+			"text":       "**Rule.** Stdio SIM probe.\n**NOT.** skip.\n**Evidence.** stdio",
+			"layer":      "lesson",
+			"scope":      "global",
+			"problem":    "stdio-probe",
+			"predicted":  "persists via frozen tool",
+			"model":      "gemini",
+			"valid_from": "2026-01-01",
+		}),
+		call(6, "memory_ext_search", map[string]any{"query": "anything", "json": true}),
+	)...)
+	if s.code != 0 {
+		t.Fatalf("mem mcp exited %d\nstderr:\n%s", s.code, s.stderr)
+	}
+	if len(s.extra) > 0 {
+		t.Errorf("stdout noise after the last frame:\n%s", strings.Join(s.extra, "\n"))
+	}
+	for _, id := range []int{2, 3, 4, 5, 6} {
+		var tr toolResult
+		s.result(t, id, &tr)
+		if tr.IsError {
+			t.Errorf("call id=%d returned error: %s", id, tr.text())
+		}
+		if id == 6 && tr.text() != "[]" {
+			t.Errorf("memory_ext_search empty json = %q, want []", tr.text())
+		}
+	}
+}

@@ -6,7 +6,7 @@ Detailed reference for `my-memory-engine` surfaces, lifecycle commands, and inte
 
 The server exposes three protocol surfaces, separated by who controls the call:
 
-- **Tools (writes + agent-driven calls, frozen + additive):** the 13 frozen `memory_*` tools (`internal/mcp/tools.frozen.json`) plus additive tools from `internal/mcp/tools.additive.json` (`memory_outcome`). `memory_add` inherits the domain write guards, including atomicity limits and the knowledge-needs-a-tag rule.
+- **Tools (writes + agent-driven calls, frozen + additive):** the 13 frozen `memory_*` tools (`internal/mcp/tools.frozen.json`) plus 6 additive tools from `internal/mcp/tools.additive.json` (`memory_outcome`, `memory_links`, `memory_supersede`, `memory_review`, `memory_maintain`, `memory_ext_search`). `memory_add` accepts optional SIM/temporal/graph fields (`problem`, `predicted`, `observed`, `model`, `valid_from`, `valid_to`, `contradicts`, `auto_link`) and inherits the domain write guards, including atomicity limits and the knowledge-needs-a-tag rule. `memory_search` and `memory_context` accept `as_of` (`YYYY-MM-DD`), and `memory_context` accepts `pack` and `with_external`.
 - **Resources (host-controlled reads):** strictly read-only (`no_touch` semantics):
   - `memory://rules` — active rules as markdown (`id + title + body`, sorted by rel path).
   - `memory://stats` — `memory_stats` payload as JSON text.

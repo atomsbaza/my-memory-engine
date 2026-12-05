@@ -47,7 +47,7 @@ mem-install
 | **Export & Import** | `mem export` (`jsonl`, `.tar.gz` `bundle` + SHA256 `manifest.json`, `md`; skips `private`/`quarantine` by default) and `mem import jsonl\|bundle` (dry-run default, `store.GuardWith`, `--on-conflict skip\|overwrite\|supersede`). |
 | **Lifecycle governance** | `archive`, `promote`, `compact`, `maintain`, `supersede`, `cite`, `outcome` (SIM predicted vs observed). |
 | **Write guards** | Secret scan, absolute-path refusal, PII regex, prompt-injection warnings, near-duplicate block/warn, atomicity limits, and idempotent `content_sha256` ingest. |
-| **Hooks & MCP** | `session-start` / `user-prompt` / `stop` hooks + stdio MCP server (`13` frozen tools + `memory_outcome` + read-only Resources + `memory_bootstrap` prompt). |
+| **Hooks & MCP** | `session-start` / `user-prompt` / `stop` hooks + stdio MCP server (`13` frozen tools + `6` additive tools: `memory_outcome`, `memory_links`, `memory_supersede`, `memory_review`, `memory_maintain`, `memory_ext_search` + read-only Resources + `memory_bootstrap` prompt). |
 | **Sync & Eval** | Opt-in `mem sync` via git CLI, plus `mem eval` golden corpus gate (`recall@5`, `MRR`, abstention, `kind:"update"`, `kind:"temporal"`). |
 
 ## Build

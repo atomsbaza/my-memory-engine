@@ -218,7 +218,7 @@ func (s *server) handleContextResource(_ context.Context, req *mcpsdk.ReadResour
 		return nil, fmt.Errorf("%s: %w", uri, err)
 	}
 
-	text, touched, err := s.contextText(scope, query, budget, asOf)
+	text, touched, err := s.contextText(scope, query, budget, "", asOf, false)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", uri, err)
 	}
@@ -291,7 +291,7 @@ func (s *server) handleBootstrapPrompt(_ context.Context, req *mcpsdk.GetPromptR
 	scope := req.Params.Arguments["scope"]
 	query := req.Params.Arguments["query"]
 
-	text, touched, err := s.contextText(scope, query, 0, "")
+	text, touched, err := s.contextText(scope, query, 0, "", "", false)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", BootstrapPrompt, err)
 	}

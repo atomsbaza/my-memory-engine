@@ -115,9 +115,14 @@ func NewServer(o Options) (*mcpsdk.Server, error) {
 	mcpsdk.AddTool(s, mustTool("memory_compact"), srv.handleCompact)
 	mcpsdk.AddTool(s, mustTool("memory_trace"), srv.handleTrace)
 
-	// Engine-only additive tools (v0.3 SIM batch): served after the frozen
-	// 13, contract-tested as frozen-then-additive order.
+	// Engine-only additive tools (v0.3 SIM + v0.6 parity): served after the
+	// frozen 13, contract-tested as frozen-then-additive order.
 	mcpsdk.AddTool(s, mustAdditiveTool("memory_outcome"), srv.handleOutcome)
+	mcpsdk.AddTool(s, mustAdditiveTool("memory_links"), srv.handleLinks)
+	mcpsdk.AddTool(s, mustAdditiveTool("memory_supersede"), srv.handleSupersede)
+	mcpsdk.AddTool(s, mustAdditiveTool("memory_review"), srv.handleReview)
+	mcpsdk.AddTool(s, mustAdditiveTool("memory_maintain"), srv.handleMaintain)
+	mcpsdk.AddTool(s, mustAdditiveTool("memory_ext_search"), srv.handleExtSearch)
 
 	// Resources + prompts (read-only surfaces beside the frozen tools) — see
 	// resources.go.
@@ -170,10 +175,10 @@ const instructionsFmt = "นี่คือ my-memory — ความจำถ�
 	"- 1 record = 1 fact · lesson ต้องมี Rule/NOT./Evidence\n" +
 	"- source ควรเป็น %s\n" +
 	"- ห้ามใส่ secret/token/ข้อมูลส่วนตัว/absolute path ของเครื่อง (ใช้ ~)\n" +
-	"- ถ้าเป็นเรื่องเดียวกับของเดิม ให้ memory_search ก่อน แล้วใช้ supersede/supersedes ไม่ใช่เขียนซ้ำ\n" +
-	"- ฟิลด์ SIM (optional): `problem` = root-cause key จัดกลุ่มปัญหาซ้ำ · `predicted` = คาดการณ์ผล *ก่อน* verify · `model` = policy model ที่ validate (เช่น claude, gemini, omp) — ใส่ตอน memory_add ได้\n" +
+	"- ถ้าเป็นเรื่องเดียวกับของเดิม ให้ memory_search ก่อน แล้วใช้ memory_supersede หรือ supersede/supersedes ไม่ใช่เขียนซ้ำ\n" +
+	"- ฟิลด์ SIM/temporal/graph (optional): `problem`, `predicted`, `model`, `valid_from`, `valid_to`, `auto_link` ใส่ตอน memory_add ได้; memory_search/memory_context รองรับ `as_of` (YYYY-MM-DD) และ memory_context รองรับ `with_external`\n" +
 	"- พอใช้ record แล้วเกิดผลจริง บันทึกผลด้วย memory_outcome <id> (fixed/missed/note → observed) — predicted ที่ไม่เคยถูกวัดคือ prediction ไม่ใช่ knowledge\n" +
-	"- ดูแล lifecycle: memory_archive / memory_promote / memory_compact (ส่ง dry_run=true ก่อนเสมอ)\n" +
+	"- ดูแล lifecycle & graph: memory_maintain (dry_run=true default), memory_review, memory_links, memory_ext_search, memory_archive / memory_promote / memory_compact (ส่ง dry_run=true ก่อนเสมอ)\n" +
 	"  debug ว่าทำไม record ถึง (ไม่) ถูกเลือก: memory_trace หรือ memory_search {scores: true}\n" +
 	"\n" +
 	"วิธีใช้ความจำนี้ — กฎ 8 ข้อของ SIM (arXiv:2611.18856, Appendix D.2):\n" +
@@ -232,7 +237,14 @@ func FrozenToolsJSON() []byte { return frozenToolsJSON }
 var additiveToolsJSON []byte
 
 // AdditiveToolNames lists the engine-only tools in document order.
-var AdditiveToolNames = []string{"memory_outcome"}
+var AdditiveToolNames = []string{
+	"memory_outcome",
+	"memory_links",
+	"memory_supersede",
+	"memory_review",
+	"memory_maintain",
+	"memory_ext_search",
+}
 
 // AdditiveToolsJSON returns the engine-only additive tools/list document —
 // the contract test proves tools/list is exactly frozen 13 + these, in that

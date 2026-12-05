@@ -25,6 +25,7 @@ import (
 	"github.com/atomsbaza/my-memory-engine/internal/codec"
 	"github.com/atomsbaza/my-memory-engine/internal/domain"
 	"github.com/atomsbaza/my-memory-engine/internal/embed"
+	"github.com/atomsbaza/my-memory-engine/internal/ext"
 	"github.com/atomsbaza/my-memory-engine/internal/index"
 	"github.com/atomsbaza/my-memory-engine/internal/schema"
 	"github.com/atomsbaza/my-memory-engine/internal/store"
@@ -225,12 +226,15 @@ func truncateRunes(s string, n int) string {
 // ---------------------------------------------------------------------------
 
 func (s *server) handleContext(_ context.Context, _ *mcpsdk.CallToolRequest, in ContextArgs) (*mcpsdk.CallToolResult, any, error) {
+	if err := domain.ValidateAsOf(in.AsOf); err != nil {
+		return result("", err.Error(), true)
+	}
 	scope := in.Scope
 	if in.Project != "" {
 		scope = "project:" + in.Project
 	}
 
-	text, touched, err := s.contextText(scope, in.Query, in.Budget, "")
+	text, touched, err := s.contextText(scope, in.Query, in.Budget, in.Pack, in.AsOf, in.WithExternal)
 	if err != nil {
 		return result("", err.Error(), true)
 	}
@@ -256,7 +260,7 @@ func (s *server) handleContext(_ context.Context, _ *mcpsdk.CallToolRequest, in 
 
 // contextText renders the memory block for one scope and reports the records
 // the renderer surfaced (the caller decides whether to touch them).
-func (s *server) contextText(scope, query string, budget int, asOf string) (string, []store.Record, error) {
+func (s *server) contextText(scope, query string, budget int, pack, asOf string, withExternal bool) (string, []store.Record, error) {
 	recs, err := s.scan()
 	if err != nil {
 		return "", nil, err
@@ -271,15 +275,32 @@ func (s *server) contextText(scope, query string, budget int, asOf string) (stri
 	}
 	defer closer()
 	scoring := sch.Scoring
+	var extHits []domain.ExternalHit
+	if withExternal && query != "" {
+		hits, herr := ext.Search(s.root, query, "", 5)
+		if herr != nil {
+			return "", nil, fmt.Errorf("ext search: %w", herr)
+		}
+		for _, h := range hits {
+			extHits = append(extHits, domain.ExternalHit{
+				Vault:   h.Vault,
+				Path:    h.RelPath,
+				Heading: h.Heading,
+				Snippet: h.Snippet,
+			})
+		}
+	}
 	return domain.RenderContext(recs, domain.ContextOptions{
-		Root:    s.root,
-		Scope:   scope,
-		Query:   query,
-		Budget:  budget,
-		AsOf:    asOf,
-		Scoring: &scoring,
-		FTS:     fts,
-		Indexed: fts != nil,
+		Root:         s.root,
+		Scope:        scope,
+		Query:        query,
+		Budget:       budget,
+		PackMode:     pack,
+		AsOf:         asOf,
+		ExternalHits: extHits,
+		Scoring:      &scoring,
+		FTS:          fts,
+		Indexed:      fts != nil,
 	})
 }
 
@@ -296,6 +317,9 @@ func defaultScope(scope string) string {
 // ---------------------------------------------------------------------------
 
 func (s *server) handleSearch(_ context.Context, _ *mcpsdk.CallToolRequest, in SearchArgs) (*mcpsdk.CallToolResult, any, error) {
+	if err := domain.ValidateAsOf(in.AsOf); err != nil {
+		return result("", err.Error(), true)
+	}
 	recs, err := s.scan()
 	if err != nil {
 		return result("", err.Error(), true)
@@ -331,6 +355,7 @@ func (s *server) handleSearch(_ context.Context, _ *mcpsdk.CallToolRequest, in S
 		Layers:            layers,
 		Query:             in.Query,
 		Limit:             limit,
+		AsOf:              in.AsOf,
 		IncludeInactive:   in.IncludeInactive,
 		IncludeQuarantine: in.IncludeInactive,
 		Scoring:           &scoring,
@@ -511,6 +536,14 @@ func (s *server) handleAdd(ctx context.Context, req *mcpsdk.CallToolRequest, in 
 		Expires:     expires,
 		Sensitivity: sensitivity,
 		Force:       in.Force,
+		Problem:     in.Problem,
+		Predicted:   in.Predicted,
+		Observed:    in.Observed,
+		Model:       in.Model,
+		ValidFrom:   in.ValidFrom,
+		ValidTo:     in.ValidTo,
+		Contradicts: in.Contradicts,
+		AutoLink:    in.AutoLink,
 	}
 	if req != nil && req.Params != nil && len(req.Params.InputResponses) > 0 {
 		if resp, ok := req.Params.InputResponses["conflict"].(*mcpsdk.ElicitResult); ok {
@@ -565,6 +598,9 @@ func (s *server) handleAdd(ctx context.Context, req *mcpsdk.CallToolRequest, in 
 	fmt.Fprintf(&b, "%s\t%s", res.ID, res.Rel)
 	if res.Superseded != "" {
 		fmt.Fprintf(&b, "\tsuperseded=%s", res.Superseded)
+	}
+	if len(res.Related) > 0 {
+		fmt.Fprintf(&b, "\trelated=%s", strings.Join(res.Related, ","))
 	}
 	if !res.Committed && res.CommitReason != "" {
 		// The record is on disk; the commit failed. Observable, non-fatal
