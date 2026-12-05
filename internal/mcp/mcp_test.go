@@ -201,7 +201,7 @@ func TestToolsListMatchesFrozenSnapshot(t *testing.T) {
 		t.Fatalf("additive tools: %v", err)
 	}
 	wantTotal := len(frozen) + len(additive)
-	if len(frozen) != 13 || len(additive) != 1 || len(res.Tools) != wantTotal {
+	if len(frozen) != 13 || len(additive) != 6 || len(res.Tools) != wantTotal {
 		names := make([]string, len(res.Tools))
 		for i, tool := range res.Tools {
 			names[i] = tool.Name
@@ -236,42 +236,48 @@ func TestToolsListMatchesFrozenSnapshot(t *testing.T) {
 }
 
 // TestAdditiveToolContract pins the engine-only additive tool surface
-// independently of the snapshot file: memory_outcome requires id, exposes
-// fixed/missed/note, and never adds required fields to the frozen 13.
+// independently of the snapshot file: all 6 additive tools match AdditiveToolNames,
+// keep their required lists, and never collide with the frozen 13.
 func TestAdditiveToolContract(t *testing.T) {
 	additive, err := additiveTools()
 	if err != nil {
 		t.Fatalf("additive tools: %v", err)
 	}
-	if len(additive) != 1 || additive[0].Name != "memory_outcome" {
-		t.Fatalf("additive snapshot = %v, want exactly [memory_outcome]", additive)
+	if len(additive) != len(AdditiveToolNames) {
+		t.Fatalf("additive snapshot count = %d, want %d", len(additive), len(AdditiveToolNames))
 	}
-	var schema struct {
-		Required   []string                   `json:"required"`
-		Properties map[string]json.RawMessage `json:"properties"`
+	wantReq := map[string][]string{
+		"memory_outcome":    {"id"},
+		"memory_links":      {"id"},
+		"memory_supersede":  {"old_id", "with_id"},
+		"memory_review":     nil,
+		"memory_maintain":   nil,
+		"memory_ext_search": {"query"},
 	}
-	if err := json.Unmarshal(additive[0].InputSchema, &schema); err != nil {
-		t.Fatalf("parse additive schema: %v", err)
-	}
-	if !slices.Equal(schema.Required, []string{"id"}) {
-		t.Errorf("memory_outcome required = %v, want [id]", schema.Required)
-	}
-	for _, prop := range []string{"id", "fixed", "missed", "note"} {
-		if _, ok := schema.Properties[prop]; !ok {
-			t.Errorf("memory_outcome lost argument %q", prop)
-		}
-	}
-	if len(schema.Properties) != 4 {
-		t.Errorf("memory_outcome has unknown arguments: %v", schema.Properties)
-	}
-	// Additive names never collide with the frozen set.
 	frozen, err := frozenTools()
 	if err != nil {
 		t.Fatal(err)
 	}
+	frozenSet := make(map[string]bool, len(frozen))
 	for _, f := range frozen {
-		if f.Name == "memory_outcome" {
-			t.Fatalf("memory_outcome must live in the additive snapshot, not the frozen one")
+		frozenSet[f.Name] = true
+	}
+	for i, tool := range additive {
+		if tool.Name != AdditiveToolNames[i] {
+			t.Errorf("additive[%d] = %q, want %q", i, tool.Name, AdditiveToolNames[i])
+		}
+		if frozenSet[tool.Name] {
+			t.Fatalf("%s must live in the additive snapshot, not the frozen one", tool.Name)
+		}
+		var schema struct {
+			Required   []string                   `json:"required"`
+			Properties map[string]json.RawMessage `json:"properties"`
+		}
+		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
+			t.Fatalf("parse %s schema: %v", tool.Name, err)
+		}
+		if !slices.Equal(schema.Required, wantReq[tool.Name]) {
+			t.Errorf("%s required = %v, want %v", tool.Name, schema.Required, wantReq[tool.Name])
 		}
 	}
 }
@@ -1047,5 +1053,180 @@ func TestMemoryOutcomeWired(t *testing.T) {
 	// Negative: no outcome part is a loud refusal, not a silent no-op.
 	if _, isErr := callTool(t, cs, "memory_outcome", map[string]any{"id": "rule.aaaa0001"}); !isErr {
 		t.Error("memory_outcome without fixed/missed/note must fail")
+	}
+}
+
+func TestV06OptionalFrozenParams(t *testing.T) {
+	root := fixtureHome(t, false)
+	vaultDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(vaultDir, "arch-notes.md"), []byte("# Cache Strategy\nUse write-through cache for external vault queries.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ext.AddVault(root, "notes", vaultDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ext.Reindex(root, "notes"); err != nil {
+		t.Fatal(err)
+	}
+
+	cs := newSession(t, root)
+
+	// 1. memory_add with SIM + temporal + auto_link fields.
+	body1 := "**Rule.** Use write-through cache for external vault queries.\n**NOT.** bypass cache on cold start.\n**Evidence.** bench-1\n"
+	out1, isErr := callTool(t, cs, "memory_add", map[string]any{
+		"text": body1, "layer": "lesson", "scope": "global", "title": "cache-one",
+		"problem": "cold-start-latency", "predicted": "p99 drops below 50ms", "model": "gemini",
+		"valid_from": "2026-01-01", "valid_to": "2026-12-31",
+	})
+	if isErr {
+		t.Fatalf("memory_add 1 failed: %s", out1)
+	}
+	id1 := strings.Split(strings.TrimSpace(out1), "\t")[0]
+	rel1 := strings.Split(strings.TrimSpace(out1), "\t")[1]
+	raw1, err := os.ReadFile(filepath.Join(root, rel1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"problem: cold-start-latency", "predicted: p99 drops below 50ms", "model: gemini", "valid_from: 2026-01-01", "valid_to: 2026-12-31"} {
+		if !strings.Contains(string(raw1), want) {
+			t.Errorf("record missing %q:\n%s", want, raw1)
+		}
+	}
+
+	// Second similar record with auto_link=true should link to id1.
+	body2 := "**Rule.** Use write-through cache for external vault queries and warm index.\n**NOT.** skip warm index.\n**Evidence.** bench-2\n"
+	out2, isErr := callTool(t, cs, "memory_add", map[string]any{
+		"text": body2, "layer": "lesson", "scope": "global", "title": "cache-two", "auto_link": true,
+	})
+	if isErr {
+		t.Fatalf("memory_add 2 failed: %s", out2)
+	}
+	if !strings.Contains(out2, "related="+id1) {
+		t.Errorf("memory_add auto_link output = %q, want related=%s", out2, id1)
+	}
+
+	// 2. memory_search with as_of (valid vs out-of-window vs invalid date).
+	sHit, isErr := callTool(t, cs, "memory_search", map[string]any{"query": "write-through cache", "as_of": "2026-06-01"})
+	if isErr || !strings.Contains(sHit, id1) {
+		t.Errorf("search as_of in-window failed (%v): %s", isErr, sHit)
+	}
+	sMiss, isErr := callTool(t, cs, "memory_search", map[string]any{"query": "write-through cache", "as_of": "2027-06-01"})
+	if isErr || strings.Contains(sMiss, id1) {
+		t.Errorf("search as_of out-of-window should exclude %s (%v): %s", id1, isErr, sMiss)
+	}
+	if _, isErr := callTool(t, cs, "memory_search", map[string]any{"query": "cache", "as_of": "2026-99-99"}); !isErr {
+		t.Error("search with invalid as_of must error")
+	}
+
+	// 3. memory_context with as_of and with_external.
+	ctxOut, isErr := callTool(t, cs, "memory_context", map[string]any{
+		"scope": "global", "query": "cache", "as_of": "2026-06-01", "with_external": true, "no_touch": true,
+	})
+	if isErr {
+		t.Fatalf("memory_context with_external failed: %s", ctxOut)
+	}
+	if !strings.Contains(ctxOut, "External vault") && !strings.Contains(ctxOut, "arch-notes.md") {
+		t.Errorf("memory_context with_external missing vault pointer:\n%s", ctxOut)
+	}
+}
+
+func TestV06AdditiveTools(t *testing.T) {
+	root := fixtureHome(t, false)
+	vaultDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(vaultDir, "guide.md"), []byte("# Retry Guide\nUse exponential backoff with jitter.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ext.AddVault(root, "docs", vaultDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ext.Reindex(root, "docs"); err != nil {
+		t.Fatal(err)
+	}
+
+	cs := newSession(t, root)
+
+	// memory_links: text + json + error cases
+	lText, isErr := callTool(t, cs, "memory_links", map[string]any{"id": "rule.aaaa0001", "related": true, "mentions": true})
+	if isErr || !strings.Contains(lText, "record  rule.aaaa0001") {
+		t.Fatalf("memory_links text failed (%v): %s", isErr, lText)
+	}
+	lJSON, isErr := callTool(t, cs, "memory_links", map[string]any{"id": "rule.aaaa0001", "json": true})
+	if isErr {
+		t.Fatalf("memory_links json failed: %s", lJSON)
+	}
+	var lParsed map[string]any
+	if err := json.Unmarshal([]byte(lJSON), &lParsed); err != nil {
+		t.Fatalf("memory_links invalid JSON: %v\n%s", err, lJSON)
+	}
+	if _, isErr := callTool(t, cs, "memory_links", map[string]any{"id": "lesson.deadbeef"}); !isErr {
+		t.Error("memory_links on unknown id must fail")
+	}
+
+	// memory_supersede: add new record then supersede lesson.bbbb0001
+	newOut, isErr := callTool(t, cs, "memory_add", map[string]any{
+		"text": "**Rule.** Replacement rule.\n**NOT.** old.\n**Evidence.** test",
+		"layer": "lesson", "scope": "global", "title": "replacement",
+	})
+	if isErr {
+		t.Fatalf("memory_add failed: %s", newOut)
+	}
+	newID := strings.Split(strings.TrimSpace(newOut), "\t")[0]
+	supOut, isErr := callTool(t, cs, "memory_supersede", map[string]any{"old_id": "lesson.bbbb0001", "with_id": newID})
+	if isErr || !strings.Contains(supOut, "superseded by "+newID) {
+		t.Fatalf("memory_supersede failed (%v): %s", isErr, supOut)
+	}
+	if _, isErr := callTool(t, cs, "memory_supersede", map[string]any{"old_id": "lesson.deadbeef", "with_id": newID}); !isErr {
+		t.Error("memory_supersede on unknown old_id must fail")
+	}
+
+	// memory_review: stale=true (text + json) + quarantine exit
+	revStale, isErr := callTool(t, cs, "memory_review", map[string]any{"stale": true, "days": 0, "json": true})
+	if isErr {
+		t.Fatalf("memory_review stale json failed: %s", revStale)
+	}
+	var staleRows []map[string]any
+	if err := json.Unmarshal([]byte(revStale), &staleRows); err != nil {
+		t.Fatalf("memory_review stale invalid JSON: %v\n%s", err, revStale)
+	}
+	qOut, isErr := callTool(t, cs, "memory_add", map[string]any{
+		"text": "**Rule.** Quarantined note.\n**NOT.** unreviewed.\n**Evidence.** test",
+		"layer": "lesson", "scope": "global", "sensitivity": "quarantine", "title": "quar-test",
+	})
+	if isErr {
+		t.Fatalf("memory_add quarantine failed: %s", qOut)
+	}
+	qID := strings.Split(strings.TrimSpace(qOut), "\t")[0]
+	revOK, isErr := callTool(t, cs, "memory_review", map[string]any{"id": qID, "evidence": []string{"reviewed: safe"}})
+	if isErr || !strings.Contains(revOK, "reviewed") {
+		t.Fatalf("memory_review quarantine exit failed (%v): %s", isErr, revOK)
+	}
+	if _, isErr := callTool(t, cs, "memory_review", map[string]any{"id": qID}); !isErr {
+		t.Error("memory_review without evidence must fail")
+	}
+
+	// memory_maintain: omitted dry_run defaults to dry-run (json=true)
+	mOut, isErr := callTool(t, cs, "memory_maintain", map[string]any{"json": true})
+	if isErr {
+		t.Fatalf("memory_maintain dry-run failed: %s", mOut)
+	}
+	var mRep map[string]any
+	if err := json.Unmarshal([]byte(mOut), &mRep); err != nil {
+		t.Fatalf("memory_maintain invalid JSON: %v\n%s", err, mOut)
+	}
+	if dry, _ := mRep["dry_run"].(bool); !dry {
+		t.Errorf("memory_maintain omitted dry_run should default to true, got %v", mRep["dry_run"])
+	}
+	mApply, isErr := callTool(t, cs, "memory_maintain", map[string]any{"dry_run": false})
+	if isErr || !strings.Contains(mApply, "maintain (apply)") {
+		t.Fatalf("memory_maintain apply failed (%v): %s", isErr, mApply)
+	}
+
+	// memory_ext_search: hit + filter + empty query error
+	extOut, isErr := callTool(t, cs, "memory_ext_search", map[string]any{"query": "exponential backoff", "vault": "docs", "json": true})
+	if isErr || !strings.Contains(extOut, "guide.md") {
+		t.Fatalf("memory_ext_search failed (%v): %s", isErr, extOut)
+	}
+	if _, isErr := callTool(t, cs, "memory_ext_search", map[string]any{"query": "   "}); !isErr {
+		t.Error("memory_ext_search with blank query must fail")
 	}
 }

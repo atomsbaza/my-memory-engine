@@ -9,11 +9,14 @@ package mcp
 
 // ContextArgs is memory_context's arguments: budgeted retrieval by task.
 type ContextArgs struct {
-	Query   string `json:"query,omitempty"`
-	Project string `json:"project,omitempty"`
-	Scope   string `json:"scope,omitempty"`
-	Budget  int    `json:"budget,omitempty"`
-	NoTouch bool   `json:"no_touch,omitempty"`
+	Query        string `json:"query,omitempty"`
+	Project      string `json:"project,omitempty"`
+	Scope        string `json:"scope,omitempty"`
+	Budget       int    `json:"budget,omitempty"`
+	Pack         string `json:"pack,omitempty"`
+	AsOf         string `json:"as_of,omitempty"`
+	WithExternal bool   `json:"with_external,omitempty"`
+	NoTouch      bool   `json:"no_touch,omitempty"`
 }
 
 // SearchArgs is memory_search's arguments: query is required.
@@ -22,6 +25,7 @@ type SearchArgs struct {
 	Layer           string `json:"layer,omitempty"`
 	Scope           string `json:"scope,omitempty"`
 	Limit           int    `json:"limit,omitempty"`
+	AsOf            string `json:"as_of,omitempty"`
 	IncludeInactive bool   `json:"include_inactive,omitempty"`
 	Scores          bool   `json:"scores,omitempty"`
 }
@@ -53,6 +57,14 @@ type AddArgs struct {
 	Source      string   `json:"source,omitempty"`
 	Sensitivity string   `json:"sensitivity,omitempty"`
 	Force       bool     `json:"force,omitempty"`
+	Problem     string   `json:"problem,omitempty"`
+	Predicted   string   `json:"predicted,omitempty"`
+	Observed    string   `json:"observed,omitempty"`
+	Model       string   `json:"model,omitempty"`
+	ValidFrom   string   `json:"valid_from,omitempty"`
+	ValidTo     string   `json:"valid_to,omitempty"`
+	Contradicts []string `json:"contradicts,omitempty"`
+	AutoLink    bool     `json:"auto_link,omitempty"`
 }
 
 // ListArgs is memory_list's arguments.
@@ -110,4 +122,44 @@ type OutcomeArgs struct {
 	Fixed  string `json:"fixed"`
 	Missed string `json:"missed"`
 	Note   string `json:"note"`
+}
+
+// LinksArgs is memory_links's arguments: id is required.
+type LinksArgs struct {
+	ID       string `json:"id"`
+	Depth    int    `json:"depth,omitempty"`
+	Related  bool   `json:"related,omitempty"`
+	Mentions bool   `json:"mentions,omitempty"`
+	JSON     bool   `json:"json,omitempty"`
+}
+
+// SupersedeArgs is memory_supersede's arguments: old_id and with_id are required.
+type SupersedeArgs struct {
+	OldID  string `json:"old_id"`
+	WithID string `json:"with_id"`
+}
+
+// ReviewArgs is memory_review's arguments: supports quarantine exit (id + evidence)
+// or read-only staleness report (stale=true).
+type ReviewArgs struct {
+	ID       string   `json:"id,omitempty"`
+	Evidence []string `json:"evidence,omitempty"`
+	Stale    bool     `json:"stale,omitempty"`
+	Days     *int     `json:"days,omitempty"`
+	Limit    int      `json:"limit,omitempty"`
+	JSON     bool     `json:"json,omitempty"`
+}
+
+// MaintainArgs is memory_maintain's arguments: dry_run defaults to true when omitted.
+type MaintainArgs struct {
+	DryRun *bool `json:"dry_run,omitempty"`
+	JSON   bool  `json:"json,omitempty"`
+}
+
+// ExtSearchArgs is memory_ext_search's arguments: query is required.
+type ExtSearchArgs struct {
+	Query string `json:"query"`
+	Vault string `json:"vault,omitempty"`
+	Limit int    `json:"limit,omitempty"`
+	JSON  bool   `json:"json,omitempty"`
 }

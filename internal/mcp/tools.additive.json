@@ -26,5 +26,143 @@
         }
       }
     }
+  },
+  {
+    "name": "memory_links",
+    "description": "ดูกราฟความเชื่อมโยงของ record (supersede chain, evidence, related, body refs, optional mentions) — read-only ไม่แตะ last_used",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "id หรือ unique prefix (>= 6 ตัวอักษร)"
+        },
+        "depth": {
+          "type": "integer",
+          "default": 1,
+          "description": "ขยาย supersede chain (1-10)"
+        },
+        "related": {
+          "type": "boolean",
+          "description": "รวม same-scope และ shared-tags"
+        },
+        "mentions": {
+          "type": "boolean",
+          "description": "รวม bare id mentions ใน body"
+        },
+        "json": {
+          "type": "boolean",
+          "description": "คืนผลเป็น JSON"
+        }
+      }
+    }
+  },
+  {
+    "name": "memory_supersede",
+    "description": "แทนที่ record เก่า (old_id) ด้วย record ใหม่ (with_id) พร้อมอัปเดต supersede chain",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "old_id",
+        "with_id"
+      ],
+      "properties": {
+        "old_id": {
+          "type": "string",
+          "description": "id ของ record เดิมที่ถูกแทนที่"
+        },
+        "with_id": {
+          "type": "string",
+          "description": "id ของ record ใหม่ที่มาแทน"
+        }
+      }
+    }
+  },
+  {
+    "name": "memory_review",
+    "description": "ปลด quarantine ของ record (ระบุ id + evidence) หรือดูรายงาน record ที่ไม่ถูกใช้ (stale=true, read-only)",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "id หรือ prefix ของ record ที่จะปลด quarantine"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "หลักฐานการตรวจสำหรับปลด quarantine"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "true = รายงาน record active ที่ไม่ถูกใช้ >= days วัน (read-only)"
+        },
+        "days": {
+          "type": "integer",
+          "default": 90,
+          "description": "threshold วันสำหรับ stale (default 90)"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "จำนวนแถวสูงสุดของ stale report"
+        },
+        "json": {
+          "type": "boolean",
+          "description": "คืนผล stale report เป็น JSON"
+        }
+      }
+    }
+  },
+  {
+    "name": "memory_maintain",
+    "description": "รัน sleep-time consolidation pipeline (verify + compact + archive + promote-scan + auto-link + reindex) — dry_run=true เป็น default",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "type": "boolean",
+          "default": true,
+          "description": "true = จำลองโดยไม่แก้ไฟล์ (default true)"
+        },
+        "json": {
+          "type": "boolean",
+          "description": "คืนผลสรุปเป็น JSON"
+        }
+      }
+    }
+  },
+  {
+    "name": "memory_ext_search",
+    "description": "ค้นหา markdown ใน external vaults ที่ลงทะเบียนไว้ใน .memory/external.json (read-only)",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "query"
+      ],
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "คำค้นใน external vault"
+        },
+        "vault": {
+          "type": "string",
+          "description": "จำกัดเฉพาะชื่อ vault ที่ระบุ"
+        },
+        "limit": {
+          "type": "integer",
+          "default": 10,
+          "description": "จำนวนผลลัพธ์สูงสุด (default 10)"
+        },
+        "json": {
+          "type": "boolean",
+          "description": "คืนผลเป็น JSON array"
+        }
+      }
+    }
   }
 ]
