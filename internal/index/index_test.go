@@ -364,8 +364,8 @@ func TestSchemaVersionStamp(t *testing.T) {
 	if err := ix.db.QueryRow(`SELECT value FROM meta WHERE key = 'schema_version'`).Scan(&raw); err != nil {
 		t.Fatalf("meta.schema_version row: %v", err)
 	}
-	if raw != "3" {
-		t.Fatalf("meta.schema_version = %q, want %q", raw, "3")
+	if raw != "4" {
+		t.Fatalf("meta.schema_version = %q, want %q", raw, "4")
 	}
 	var ftsFlag string
 	if err := ix.db.QueryRow(`SELECT value FROM meta WHERE key = 'fts5'`).Scan(&ftsFlag); err != nil {
@@ -860,5 +860,71 @@ func TestSyncFallbackOnStaleSchema(t *testing.T) {
 	}
 	if v, ok, err := ix.Version(); err != nil || !ok || v != SchemaVersion {
 		t.Fatalf("after stale sync Version = %d, %v, %v", v, ok, err)
+	}
+}
+
+func TestEdgesRebuildAndIncrementalSync(t *testing.T) {
+	home := t.TempDir()
+	ix, err := Open(IndexPath(home))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer ix.Close()
+
+	recs := []store.Record{
+		{
+			ID: "lesson.e1", Rel: "lessons/e1.md", Layer: "lesson", Scope: "global", Status: "active",
+			Front: codec.Frontmatter{"title": "E1", "related": []string{"lesson.e2"}},
+			Body:  "See [id: decision.d1000001].",
+		},
+		{
+			ID: "lesson.e2", Rel: "lessons/e2.md", Layer: "lesson", Scope: "global", Status: "active",
+			Front: codec.Frontmatter{"title": "E2"},
+			Body:  "Target",
+		},
+	}
+	if err := ix.Rebuild(recs); err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	edges, err := ix.Edges()
+	if err != nil {
+		t.Fatalf("Edges: %v", err)
+	}
+	if len(edges) != 2 {
+		t.Fatalf("Edges after rebuild = %v, want 2 edges", edges)
+	}
+
+	// Update only `related` front-matter (body/title unchanged): digest must invalidate and update rec_edges.
+	recs[0].Front["related"] = []string{"lesson.e3"}
+	st, err := ix.Sync(recs)
+	if err != nil {
+		t.Fatalf("sync update: %v", err)
+	}
+	if st.Updated != 1 {
+		t.Fatalf("sync Updated = %d, want 1", st.Updated)
+	}
+	edges2, err := ix.Edges()
+	if err != nil {
+		t.Fatalf("Edges after update: %v", err)
+	}
+	want := [][2]string{{"lesson.e1", "decision.d1000001"}, {"lesson.e1", "lesson.e3"}}
+	if !reflect.DeepEqual(edges2, want) {
+		t.Fatalf("Edges after update = %v, want %v", edges2, want)
+	}
+
+	// Delete lesson.e1: rec_edges for lesson.e1 must be removed.
+	stDel, err := ix.Sync(recs[1:])
+	if err != nil {
+		t.Fatalf("sync delete: %v", err)
+	}
+	if stDel.Deleted != 1 {
+		t.Fatalf("sync Deleted = %d, want 1", stDel.Deleted)
+	}
+	edges3, err := ix.Edges()
+	if err != nil {
+		t.Fatalf("Edges after delete: %v", err)
+	}
+	if len(edges3) != 0 {
+		t.Fatalf("Edges after delete = %v, want empty", edges3)
 	}
 }

@@ -28,16 +28,18 @@ type EmbeddingConfig struct {
 	BaseURL  string `json:"base_url"`
 }
 
-// Embedding defaults: off mode, nomic-embed-text, local Ollama.
+// Embedding defaults: off mode, nomic-embed-text, local Ollama or loopback OpenAI-compatible.
 const (
-	EmbeddingProviderOff    = "off"
-	EmbeddingProviderOllama = "ollama"
-	EmbeddingDefaultModel   = "nomic-embed-text"
-	EmbeddingDefaultBaseURL = "http://127.0.0.1:11434"
+	EmbeddingProviderOff             = "off"
+	EmbeddingProviderOllama          = "ollama"
+	EmbeddingProviderOpenAILocal     = "openai-local"
+	EmbeddingDefaultModel            = "nomic-embed-text"
+	EmbeddingDefaultBaseURL          = "http://127.0.0.1:11434"
+	EmbeddingOpenAILocalDefaultBaseURL = "http://127.0.0.1:1234/v1"
 )
 
 // WithDefaults fills the documented defaults: provider off, model
-// nomic-embed-text, base URL http://127.0.0.1:11434.
+// nomic-embed-text, base URL http://127.0.0.1:11434 (or :1234/v1 for openai-local).
 func (c EmbeddingConfig) WithDefaults() EmbeddingConfig {
 	out := c
 	if out.Provider == "" {
@@ -47,7 +49,11 @@ func (c EmbeddingConfig) WithDefaults() EmbeddingConfig {
 		out.Model = EmbeddingDefaultModel
 	}
 	if out.BaseURL == "" {
-		out.BaseURL = EmbeddingDefaultBaseURL
+		if strings.EqualFold(strings.TrimSpace(out.Provider), EmbeddingProviderOpenAILocal) {
+			out.BaseURL = EmbeddingOpenAILocalDefaultBaseURL
+		} else {
+			out.BaseURL = EmbeddingDefaultBaseURL
+		}
 	}
 	return out
 }

@@ -108,21 +108,21 @@ func (s *server) schemaOf() (schema.Schema, error) {
 // hook. With no index file the seam is nil (selection still works from the
 // lexical vector ranks) unless rebuild is set, in which case the index is
 // rebuilt first — the Python "if not ctx.db.exists(): reindex(quiet=True)".
-func (s *server) ftsSeam(rebuild bool) (func(query string, limit int) ([]string, error), func(), error) {
+func (s *server) ftsSeam(rebuild bool) (func(query string, limit int) ([]string, error), func() ([][2]string, error), func(), error) {
 	path := index.IndexPath(s.root)
 	if _, err := os.Stat(path); err != nil {
 		if !rebuild {
-			return nil, func() {}, nil
+			return nil, nil, func() {}, nil
 		}
 		if rerr := domain.ReindexRoot(s.root); rerr != nil {
-			return nil, nil, rerr
+			return nil, nil, nil, rerr
 		}
 	}
 	ix, err := index.Open(path)
 	if err != nil {
-		return nil, nil, fmt.Errorf("index %s: %w", path, err)
+		return nil, nil, nil, fmt.Errorf("index %s: %w", path, err)
 	}
-	return ix.Search, func() { _ = ix.Close() }, nil
+	return ix.Search, ix.Edges, func() { _ = ix.Close() }, nil
 }
 
 // denseSeam is the MCP mirror of the CLI dense seam: nil when embedding mode
@@ -269,7 +269,7 @@ func (s *server) contextText(scope, query string, budget int, pack, asOf string,
 	if err != nil {
 		return "", nil, err
 	}
-	fts, closer, err := s.ftsSeam(false)
+	fts, loadEdges, closer, err := s.ftsSeam(false)
 	if err != nil {
 		return "", nil, err
 	}
@@ -300,6 +300,7 @@ func (s *server) contextText(scope, query string, budget int, pack, asOf string,
 		ExternalHits: extHits,
 		Scoring:      &scoring,
 		FTS:          fts,
+		LoadEdges:    loadEdges,
 		Indexed:      fts != nil,
 	})
 }
@@ -324,7 +325,7 @@ func (s *server) handleSearch(_ context.Context, _ *mcpsdk.CallToolRequest, in S
 	if err != nil {
 		return result("", err.Error(), true)
 	}
-	fts, closer, err := s.ftsSeam(true)
+	fts, loadEdges, closer, err := s.ftsSeam(true)
 	if err != nil {
 		return result("", err.Error(), true)
 	}
@@ -361,6 +362,7 @@ func (s *server) handleSearch(_ context.Context, _ *mcpsdk.CallToolRequest, in S
 		Scoring:           &scoring,
 		FTS:               fts,
 		Dense:             dense,
+		LoadEdges:         loadEdges,
 		Indexed:           fts != nil,
 		Breakdown:         bd,
 	})
@@ -862,6 +864,27 @@ func (s *server) statsPayload() (p statsReport, layerOrder, sourceOrder []string
 			p.NeverWrote = append(p.NeverWrote, a.Name)
 		}
 	}
+	seenAgents := make(map[string]bool, len(agents))
+	for _, a := range agents {
+		seenAgents[a.Name] = true
+	}
+	for _, name := range []string{"kiro", "qoder"} {
+		if seenAgents[name] {
+			continue
+		}
+		key := "agent:" + name
+		if p.BySource[key] > 0 {
+			p.Harness = append(p.Harness, harnessStat{
+				Agent:       name,
+				Mode:        "mcp",
+				Instruction: "—",
+				MCP:         "my-memory",
+				Writes:      p.BySource[key],
+				Newest:      p.NewestBySource[key],
+				Hooks:       "—",
+			})
+		}
+	}
 	return p, layerOrder, sourceOrder, nil
 }
 
@@ -1153,7 +1176,7 @@ func (s *server) handleTrace(_ context.Context, _ *mcpsdk.CallToolRequest, in Tr
 	if err != nil {
 		return result("", err.Error(), true)
 	}
-	fts, closer, err := s.ftsSeam(true)
+	fts, loadEdges, closer, err := s.ftsSeam(true)
 	if err != nil {
 		return result("", err.Error(), true)
 	}
@@ -1178,6 +1201,7 @@ func (s *server) handleTrace(_ context.Context, _ *mcpsdk.CallToolRequest, in Tr
 		Scoring:   &scoring,
 		FTS:       fts,
 		Dense:     dense,
+		LoadEdges: loadEdges,
 		Indexed:   fts != nil,
 		Breakdown: bd,
 	})

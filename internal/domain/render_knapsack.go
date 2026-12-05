@@ -67,9 +67,17 @@ func renderContextKnapsack(recs []store.Record, o ContextOptions) (string, []sto
 			}
 		}
 	}
+	var loadEdges func() ([][2]string, error)
+	if o.LoadEdges != nil && o.Query != "" {
+		cachedEdges, eerr := o.LoadEdges()
+		if eerr != nil {
+			return "", nil, eerr
+		}
+		loadEdges = func() ([][2]string, error) { return cachedEdges, nil }
+	}
 	handoffs, err := SelectFrom(recs, SelectOptions{
 		Scope: o.Scope, Layers: []string{"handoff"}, Query: o.Query,
-		Limit: 6, AsOf: o.AsOf, Scoring: o.Scoring, FTS: o.FTS, Indexed: o.Indexed,
+		Limit: 6, AsOf: o.AsOf, Scoring: o.Scoring, FTS: o.FTS, LoadEdges: loadEdges, Indexed: o.Indexed,
 	})
 	if err != nil {
 		return "", nil, err
@@ -97,7 +105,7 @@ func renderContextKnapsack(recs []store.Record, o ContextOptions) (string, []sto
 		}
 		candidates, err := SelectFrom(recs, SelectOptions{
 			Scope: o.Scope, Layers: []string{"lesson", "decision", "knowledge"},
-			Query: o.Query, Limit: 40, AsOf: o.AsOf, Scoring: o.Scoring, FTS: o.FTS, Indexed: o.Indexed,
+			Query: o.Query, Limit: 40, AsOf: o.AsOf, Scoring: o.Scoring, FTS: o.FTS, LoadEdges: loadEdges, Indexed: o.Indexed,
 		})
 		if err != nil {
 			return "", nil, err

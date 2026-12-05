@@ -29,6 +29,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,7 +61,7 @@ const (
 	// SchemaVersion is the derived-index schema generation this build
 	// writes. A file stamped with a different value is stale: rebuild it,
 	// never reuse it silently (AC-P1-09).
-	SchemaVersion = 3
+	SchemaVersion = 4
 
 	// pythonIndexName is the Python engine's index file. This engine must
 	// not open it for writing — REQ-IDX-01 forbids touching it.
@@ -229,11 +230,14 @@ func (ix *Index) Rebuild(records []store.Record) error {
 		`DROP TABLE IF EXISTS rec`,
 		`DROP TABLE IF EXISTS fts`,
 		`DROP TABLE IF EXISTS rec_digest`,
+		`DROP TABLE IF EXISTS rec_edges`,
 		`DROP TABLE IF EXISTS meta`,
 		`CREATE TABLE rec (id TEXT, path TEXT, layer TEXT, scope TEXT, status TEXT, ` +
 			`title TEXT, tags TEXT, created TEXT, last_used TEXT, body TEXT)`,
 		`CREATE INDEX idx_rec_id ON rec(id)`,
 		`CREATE TABLE rec_digest (id TEXT PRIMARY KEY, sha256 TEXT NOT NULL)`,
+		`CREATE TABLE rec_edges (src TEXT NOT NULL, dst TEXT NOT NULL)`,
+		`CREATE INDEX idx_rec_edges_src ON rec_edges(src)`,
 		`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 	} {
 		if _, err := tx.Exec(stmt); err != nil {
@@ -257,6 +261,11 @@ func (ix *Index) Rebuild(records []store.Record) error {
 		return fmt.Errorf("index: rebuild %s: prepare digest insert: %w", ix.path, err)
 	}
 	defer insDig.Close()
+	insEdge, err := tx.Prepare(`INSERT INTO rec_edges (src, dst) VALUES (?,?)`)
+	if err != nil {
+		return fmt.Errorf("index: rebuild %s: prepare edges insert: %w", ix.path, err)
+	}
+	defer insEdge.Close()
 	var insFts *sql.Stmt
 	if fts {
 		if insFts, err = tx.Prepare(`INSERT INTO fts VALUES (?,?,?,?)`); err != nil {
@@ -277,8 +286,14 @@ func (ix *Index) Rebuild(records []store.Record) error {
 			created, lastUsed, r.Body); err != nil {
 			return fmt.Errorf("index: rebuild %s: insert rec %s: %w", ix.path, r.ID, err)
 		}
-		if _, err := insDig.Exec(r.ID, recordDigest(r, title, tags, created, lastUsed)); err != nil {
+		edges := extractEdges(r)
+		if _, err := insDig.Exec(r.ID, recordDigest(r, title, tags, created, lastUsed, edges)); err != nil {
 			return fmt.Errorf("index: rebuild %s: insert digest %s: %w", ix.path, r.ID, err)
+		}
+		for _, dst := range edges {
+			if _, err := insEdge.Exec(r.ID, dst); err != nil {
+				return fmt.Errorf("index: rebuild %s: insert edge %s->%s: %w", ix.path, r.ID, dst, err)
+			}
 		}
 		if fts {
 			if _, err := insFts.Exec(r.ID, tok.SegmentForFTS(title), tok.SegmentForFTS(r.Body), tok.SegmentForFTS(tags)); err != nil {
@@ -318,9 +333,75 @@ type SyncStats struct {
 	FullRebuild bool
 }
 
-func recordDigest(r store.Record, title, tags, created, lastUsed string) string {
+var edgeIDRefRe = regexp.MustCompile(`\[id:\s*([a-z]+\.[0-9a-f]{8,16})\]`)
+
+func extractEdges(r store.Record) []string {
+	if r.ID == "" {
+		return nil
+	}
+	seen := make(map[string]bool)
+	add := func(dst string) {
+		if dst == "" || dst == r.ID || seen[dst] {
+			return
+		}
+		seen[dst] = true
+	}
+	for _, key := range []string{"supersedes", "superseded_by", "promoted_from", "compacted_into"} {
+		add(frontString(r.Front, key))
+	}
+	for _, key := range []string{"evidence", "related"} {
+		if list, ok := r.Front[key].([]string); ok {
+			for _, dst := range list {
+				add(dst)
+			}
+		}
+	}
+	for _, m := range edgeIDRefRe.FindAllStringSubmatch(r.Body, -1) {
+		add(m[1])
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(seen))
+	for dst := range seen {
+		out = append(out, dst)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Edges returns all stored (src, dst) pairs from rec_edges. Returns nil, nil
+// when rec_edges is absent.
+func (ix *Index) Edges() ([][2]string, error) {
+	var have int
+	if err := ix.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='rec_edges'`).Scan(&have); err != nil {
+		return nil, fmt.Errorf("index: edges %s: %w", ix.path, err)
+	}
+	if have == 0 {
+		return nil, nil
+	}
+	rows, err := ix.db.Query(`SELECT src, dst FROM rec_edges`)
+	if err != nil {
+		return nil, fmt.Errorf("index: edges %s: %w", ix.path, err)
+	}
+	defer rows.Close()
+	out := make([][2]string, 0)
+	for rows.Next() {
+		var src, dst string
+		if err := rows.Scan(&src, &dst); err != nil {
+			return nil, fmt.Errorf("index: edges %s: scan: %w", ix.path, err)
+		}
+		out = append(out, [2]string{src, dst})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("index: edges %s: iter: %w", ix.path, err)
+	}
+	return out, nil
+}
+
+func recordDigest(r store.Record, title, tags, created, lastUsed string, edges []string) string {
 	h := sha256.New()
-	for _, s := range []string{r.ID, r.Rel, r.Layer, r.Scope, r.Status, title, tags, created, lastUsed, r.Body} {
+	for _, s := range []string{r.ID, r.Rel, r.Layer, r.Scope, r.Status, title, tags, created, lastUsed, r.Body, strings.Join(edges, ",")} {
 		h.Write([]byte(s))
 		h.Write([]byte{0})
 	}
@@ -329,7 +410,7 @@ func recordDigest(r store.Record, title, tags, created, lastUsed string) string 
 
 // Sync incrementally updates the index to match records using SHA-256 digests
 // stored in rec_digest. It falls back to Rebuild when the index is unbuilt,
-// stale, or missing rec_digest.
+// stale, or missing rec_digest / rec_edges.
 func (ix *Index) Sync(records []store.Record) (SyncStats, error) {
 	v, ok, err := ix.Version()
 	if err != nil || !ok || v != SchemaVersion {
@@ -339,8 +420,8 @@ func (ix *Index) Sync(records []store.Record) (SyncStats, error) {
 		return SyncStats{Total: len(records), FullRebuild: true}, nil
 	}
 
-	var hasDigest int
-	if err := ix.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='rec_digest'`).Scan(&hasDigest); err != nil || hasDigest == 0 {
+	var hasTables int
+	if err := ix.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('rec_digest', 'rec_edges')`).Scan(&hasTables); err != nil || hasTables != 2 {
 		if rerr := ix.Rebuild(records); rerr != nil {
 			return SyncStats{}, rerr
 		}
@@ -378,6 +459,7 @@ func (ix *Index) Sync(records []store.Record) (SyncStats, error) {
 		tags     string
 		created  string
 		lastUsed string
+		edges    []string
 		digest   string
 		isUpdate bool
 	}
@@ -391,14 +473,15 @@ func (ix *Index) Sync(records []store.Record) (SyncStats, error) {
 		tags := strings.Join(r.Tags, " ")
 		created := frontString(r.Front, "created")
 		lastUsed := frontString(r.Front, "last_used")
-		dig := recordDigest(r, title, tags, created, lastUsed)
+		edges := extractEdges(r)
+		dig := recordDigest(r, title, tags, created, lastUsed, edges)
 		prev, exists := existing[r.ID]
 		if !exists {
 			added++
-			upserts = append(upserts, recEntry{r, title, tags, created, lastUsed, dig, false})
+			upserts = append(upserts, recEntry{r, title, tags, created, lastUsed, edges, dig, false})
 		} else if prev != dig {
 			updated++
-			upserts = append(upserts, recEntry{r, title, tags, created, lastUsed, dig, true})
+			upserts = append(upserts, recEntry{r, title, tags, created, lastUsed, edges, dig, true})
 		}
 	}
 
@@ -423,6 +506,11 @@ func (ix *Index) Sync(records []store.Record) (SyncStats, error) {
 		return SyncStats{}, err
 	}
 	defer delDig.Close()
+	delEdge, err := tx.Prepare(`DELETE FROM rec_edges WHERE src = ?`)
+	if err != nil {
+		return SyncStats{}, err
+	}
+	defer delEdge.Close()
 	var delFts *sql.Stmt
 	if ix.fts {
 		if delFts, err = tx.Prepare(`DELETE FROM fts WHERE id = ?`); err != nil {
@@ -436,6 +524,9 @@ func (ix *Index) Sync(records []store.Record) (SyncStats, error) {
 			return SyncStats{}, err
 		}
 		if _, err := delDig.Exec(id); err != nil {
+			return SyncStats{}, err
+		}
+		if _, err := delEdge.Exec(id); err != nil {
 			return SyncStats{}, err
 		}
 		if ix.fts {
@@ -455,6 +546,11 @@ func (ix *Index) Sync(records []store.Record) (SyncStats, error) {
 		return SyncStats{}, err
 	}
 	defer insDig.Close()
+	insEdge, err := tx.Prepare(`INSERT INTO rec_edges (src, dst) VALUES (?,?)`)
+	if err != nil {
+		return SyncStats{}, err
+	}
+	defer insEdge.Close()
 	var insFts *sql.Stmt
 	if ix.fts {
 		if insFts, err = tx.Prepare(`INSERT INTO fts VALUES (?,?,?,?)`); err != nil {
@@ -471,6 +567,9 @@ func (ix *Index) Sync(records []store.Record) (SyncStats, error) {
 			if _, err := delDig.Exec(u.rec.ID); err != nil {
 				return SyncStats{}, err
 			}
+			if _, err := delEdge.Exec(u.rec.ID); err != nil {
+				return SyncStats{}, err
+			}
 			if ix.fts {
 				if _, err := delFts.Exec(u.rec.ID); err != nil {
 					return SyncStats{}, err
@@ -483,6 +582,11 @@ func (ix *Index) Sync(records []store.Record) (SyncStats, error) {
 		}
 		if _, err := insDig.Exec(u.rec.ID, u.digest); err != nil {
 			return SyncStats{}, err
+		}
+		for _, dst := range u.edges {
+			if _, err := insEdge.Exec(u.rec.ID, dst); err != nil {
+				return SyncStats{}, err
+			}
 		}
 		if ix.fts {
 			if _, err := insFts.Exec(u.rec.ID, tok.SegmentForFTS(u.title), tok.SegmentForFTS(u.rec.Body), tok.SegmentForFTS(u.tags)); err != nil {

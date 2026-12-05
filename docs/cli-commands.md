@@ -1,6 +1,6 @@
 # mem command surface
 
-30 commands: 21 legacy Python families + `init` + `doctor` + `embed` + `links` + `graph` + `outcome` + `ext` + `maintain` + `export`.
+31 commands: 21 legacy Python families + `init` + `doctor` + `embed` + `links` + `graph` + `outcome` + `ext` + `maintain` + `export` + `key`.
 
 Generated from `cli.Manifest()` — edit internal/cli/cli.go, not this file.
 
@@ -32,9 +32,10 @@ Generated from `cli.Manifest()` — edit internal/cli/cli.go, not this file.
 | `mcp` | `[--agent A]` | รันเป็น MCP server บน stdio (harness เรียกเป็น tool) | legacy |
 | `init` | `[PATH]` | สร้าง memory home ใหม่ (ไม่แตะ home เดิม) | engine |
 | `doctor` | `—` | ตรวจความสอดคล้อง file ↔ index ↔ remote | engine |
-| `embed` | `status | set <off|ollama> [--model M] [--base-url U]` | ดู/ตั้ง embedding mode (off = default, ollama = semantic search ท้องถิ่น) | engine |
+| `embed` | `status [--json] | set <off|ollama|openai-local> [--model M] [--base-url U]` | ดู/ตั้ง embedding mode (off = default, ollama/openai-local = semantic search ท้องถิ่น) | engine |
 | `outcome` | `<id> [--fixed T] [--missed T] [--note T]` | บันทึกผลที่วัดได้ของ record (observed = fixed/missed/note — SIM predicted vs observed; ไม่แตะ uses) | engine |
 | `ext` | `add <name> <path> | list [--json] | rm <name> | reindex [<name>] [--full] | search <query> [--vault V] [--limit N] [--json]` | จัดการและค้นหา external markdown vault index (read-only) | engine |
 | `maintain` | `[--dry-run] [--json]` | รัน sleep-time consolidation pipeline (verify + compact + archive + promote-scan + auto-link + reindex) | engine |
+| `key` | `init [--out FILE] | status [--json]` | จัดการ AGE keypair สำหรับ record ที่ sensitivity=private | engine |
 
 Exit codes: `0` success · `1` failed check/generic failure · `2` unsafe input or usage error · `3` conflict (dedup block, supersede misuse, sync rebase conflict).

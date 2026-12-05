@@ -292,3 +292,19 @@ func TestVerifyProblemTooLong(t *testing.T) {
 		t.Fatalf("overlong problem warning missing: %v", warnings)
 	}
 }
+
+func TestVerifyWarnsOnMalformedSourceWhitespace(t *testing.T) {
+	root := copyHome(t)
+	writeRecFile(t, root, "lesson", "lesson.bbbb0024", "bad source space",
+		"claim\n**NOT.** guess\n"+provenanceMarker,
+		func(fm codec.Frontmatter) {
+			fm["source"] = "agent: oh-my-pi"
+		})
+	_, warnings, err := Verify(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasMsg(warnings, "source มีช่องว่างผิดรูป") {
+		t.Fatalf("malformed source warning missing: %v", warnings)
+	}
+}

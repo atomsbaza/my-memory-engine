@@ -15,9 +15,10 @@ const (
 var idRefRe = regexp.MustCompile(`\[id:\s*([a-z]+\.[0-9a-f]{8,16})\]`)
 
 // pprIDs runs Personalized PageRank over the undirected memory graph built
-// from recs, seeded by seeds (top-ranked query hits). Returns nil immediately
-// when seeds are empty or the graph has no edges.
-func pprIDs(recs []store.Record, seeds []string, limit int) []string {
+// from preEdges (when non-nil) or extracted from recs, seeded by seeds
+// (top-ranked query hits). Returns nil immediately when seeds are empty or the
+// graph has no edges.
+func pprIDs(recs []store.Record, seeds []string, limit int, preEdges [][2]string) []string {
 	if len(seeds) == 0 || len(recs) == 0 {
 		return nil
 	}
@@ -46,24 +47,30 @@ func pprIDs(recs []store.Record, seeds []string, limit int) []string {
 		adj[b] = append(adj[b], a)
 	}
 
-	for _, r := range recs {
-		if r.ID == "" {
-			continue
+	if preEdges != nil {
+		for _, e := range preEdges {
+			addEdge(e[0], e[1])
 		}
-		for _, key := range []string{"supersedes", "superseded_by", "promoted_from", "compacted_into"} {
-			if target := strField(r.Front, key); target != "" {
-				addEdge(r.ID, target)
+	} else {
+		for _, r := range recs {
+			if r.ID == "" {
+				continue
 			}
-		}
-		for _, key := range []string{"evidence", "related"} {
-			if list, ok := r.Front[key].([]string); ok {
-				for _, target := range list {
+			for _, key := range []string{"supersedes", "superseded_by", "promoted_from", "compacted_into"} {
+				if target := strField(r.Front, key); target != "" {
 					addEdge(r.ID, target)
 				}
 			}
-		}
-		for _, m := range idRefRe.FindAllStringSubmatch(r.Body, -1) {
-			addEdge(r.ID, m[1])
+			for _, key := range []string{"evidence", "related"} {
+				if list, ok := r.Front[key].([]string); ok {
+					for _, target := range list {
+						addEdge(r.ID, target)
+					}
+				}
+			}
+			for _, m := range idRefRe.FindAllStringSubmatch(r.Body, -1) {
+				addEdge(r.ID, m[1])
+			}
 		}
 	}
 

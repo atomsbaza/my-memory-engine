@@ -16,6 +16,7 @@ import (
 	"github.com/atomsbaza/my-memory-engine/internal/domain"
 	"github.com/atomsbaza/my-memory-engine/internal/embed"
 	"github.com/atomsbaza/my-memory-engine/internal/index"
+	"github.com/atomsbaza/my-memory-engine/internal/priv"
 	"github.com/atomsbaza/my-memory-engine/internal/schema"
 	"github.com/atomsbaza/my-memory-engine/internal/store"
 	"github.com/atomsbaza/my-memory-engine/internal/sync"
@@ -224,7 +225,7 @@ func cmdReindex(e *Env, c command, argv []string) int {
 			return e.fail(err)
 		}
 		fmt.Fprintf(e.Stdout, "index: %d records · embedding: off (ไม่มี emb table)\n", len(recs))
-	case *embed.Ollama:
+	case *embed.Ollama, *embed.OpenAILocal:
 		started := time.Now()
 		rows, berr := buildEmbRows(p, recs)
 		if berr != nil {
@@ -381,6 +382,48 @@ func cmdDoctor(e *Env, c command, argv []string) int {
 		}
 	}
 	rep.check("remote", remoteOK, remoteDetail)
+
+	// Private AGE decrypt probe: verify encrypted records can decrypt when
+	// identities are configured.
+	privTotal, privEnc := 0, 0
+	var encRecs []store.Record
+	for _, r := range scanned.Records {
+		enc := priv.IsEncrypted(r.Body)
+		if r.Sensitivity == "private" || enc {
+			privTotal++
+		}
+		if enc {
+			privEnc++
+			encRecs = append(encRecs, r)
+		}
+	}
+	privOK := true
+	var privDetail string
+	if privEnc == 0 {
+		privDetail = "ไม่มี encrypted private record"
+		if privTotal > 0 {
+			privDetail = fmt.Sprintf("%d plaintext private (0 encrypted)", privTotal)
+		}
+	} else if ids, ierr := priv.IdentitiesFromEnv(); ierr != nil {
+		privOK = false
+		privDetail = ierr.Error()
+	} else if len(ids) == 0 {
+		privDetail = fmt.Sprintf("%d encrypted (ไม่พบ MEM_AGE_KEY/MEM_AGE_KEY_FILE — ข้าม decrypt probe)", privEnc)
+	} else {
+		var bad []string
+		for _, r := range encRecs {
+			if _, derr := priv.Decrypt(r.Body, ids); derr != nil {
+				bad = append(bad, r.ID)
+			}
+		}
+		if len(bad) > 0 {
+			privOK = false
+			privDetail = fmt.Sprintf("decrypt ล้มเหลว %d/%d (%s)", len(bad), privEnc, strings.Join(bad, ", "))
+		} else {
+			privDetail = fmt.Sprintf("%d/%d encrypted decrypt ok", privEnc, privEnc)
+		}
+	}
+	rep.check("private", privOK, privDetail)
 
 	for _, line := range rep.lines {
 		fmt.Fprintln(e.Stdout, line)

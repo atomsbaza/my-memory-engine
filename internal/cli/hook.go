@@ -166,7 +166,7 @@ func (h hookEngine) Recall(call hook.Call) (string, error) {
 		}
 	}
 	defer denseCloser()
-	fts, closer, err := e.ftsSeam(root, false)
+	fts, loadEdges, closer, err := e.ftsSeam(root, false)
 	if err != nil {
 		return "", err
 	}
@@ -184,6 +184,7 @@ func (h hookEngine) Recall(call hook.Call) (string, error) {
 		Scoring:   &scoring,
 		FTS:       fts,
 		Dense:     dense,
+		LoadEdges: loadEdges,
 		Indexed:   fts != nil,
 	})
 	if err != nil {

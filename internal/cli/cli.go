@@ -1,5 +1,5 @@
 // Package cli implements the mem command surface (design §6 "cli" row):
-// the 21 subcommands of the Python baseline plus 9 engine-only commands (30 total),
+// the 21 subcommands of the Python baseline plus 10 engine-only commands (31 total),
 // their flags and their exit-code contract.
 //
 // Exit-code contract (Python baseline mem; design §7 write path):
@@ -46,13 +46,13 @@ const (
 	// LegacyCommandCount is the Python baseline's add_parser count.
 	LegacyCommandCount = 21
 	// CommandCount is the full surface: 21 legacy families + init + doctor
-	// + embed + links + graph + outcome + ext + maintain + export.
-	CommandCount = LegacyCommandCount + 9
+	// + embed + links + graph + outcome + ext + maintain + export + key.
+	CommandCount = LegacyCommandCount + 10
 )
 
 // usage is the top-level usage line; mirrors Python mem's argparse banner with
 // the engine-only commands appended.
-const usage = "usage: mem [-h] [--home HOME] {context,search,list,show,links,graph,add,touch,cite,review,supersede,verify,reindex,archive,promote,compact,render,sync,import,export,hook,stats,eval,mcp,init,doctor,embed,outcome,ext,maintain} ..."
+const usage = "usage: mem [-h] [--home HOME] {context,search,list,show,links,graph,add,touch,cite,review,supersede,verify,reindex,archive,promote,compact,render,sync,import,export,hook,stats,eval,mcp,init,doctor,embed,outcome,ext,maintain,key} ..."
 
 // banner is the one-line description printed under usage.
 const banner = "portable agent memory (markdown + git)"
@@ -84,8 +84,8 @@ type Env struct {
 	Stderr io.Writer
 }
 
-// commands is the 30-command registry: the 21 legacy families in Python mem's
-// order, plus the nine engine-only commands.
+// commands is the 31-command registry: the 21 legacy families in Python mem's
+// order, plus the ten engine-only commands.
 var commands = []command{
 	{Entry: Entry{Name: "context", Args: "[--project P] [--scope S] [--query Q] [--budget N] [--pack default|knapsack] [--as-of YYYY-MM-DD] [--with-external] [--no-touch] [--quiet]", Help: "ดึงความจำที่เกี่ยวข้องกับงาน", Legacy: true}, run: cmdContext},
 	{Entry: Entry{Name: "search", Args: "<query> [--scope S] [--layer L]... [--limit N] [--as-of YYYY-MM-DD] [--all] [--scores]", Help: "ค้น record", Legacy: true}, run: cmdSearch},
@@ -113,10 +113,11 @@ var commands = []command{
 	{Entry: Entry{Name: "mcp", Args: "[--agent A]", Help: "รันเป็น MCP server บน stdio (harness เรียกเป็น tool)", Legacy: true}, run: cmdMCP},
 	{Entry: Entry{Name: "init", Args: "[PATH]", Help: "สร้าง memory home ใหม่ (ไม่แตะ home เดิม)"}, run: cmdInit},
 	{Entry: Entry{Name: "doctor", Args: "", Help: "ตรวจความสอดคล้อง file ↔ index ↔ remote"}, run: cmdDoctor},
-	{Entry: Entry{Name: "embed", Args: "status | set <off|ollama> [--model M] [--base-url U]", Help: "ดู/ตั้ง embedding mode (off = default, ollama = semantic search ท้องถิ่น)"}, run: cmdEmbed},
+	{Entry: Entry{Name: "embed", Args: "status [--json] | set <off|ollama|openai-local> [--model M] [--base-url U]", Help: "ดู/ตั้ง embedding mode (off = default, ollama/openai-local = semantic search ท้องถิ่น)"}, run: cmdEmbed},
 	{Entry: Entry{Name: "outcome", Args: "<id> [--fixed T] [--missed T] [--note T]", Help: "บันทึกผลที่วัดได้ของ record (observed = fixed/missed/note — SIM predicted vs observed; ไม่แตะ uses)"}, run: cmdOutcome},
 	{Entry: Entry{Name: "ext", Args: "add <name> <path> | list [--json] | rm <name> | reindex [<name>] [--full] | search <query> [--vault V] [--limit N] [--json]", Help: "จัดการและค้นหา external markdown vault index (read-only)"}, run: cmdExt},
 	{Entry: Entry{Name: "maintain", Args: "[--dry-run] [--json]", Help: "รัน sleep-time consolidation pipeline (verify + compact + archive + promote-scan + auto-link + reindex)"}, run: cmdMaintain},
+	{Entry: Entry{Name: "key", Args: "init [--out FILE] | status [--json]", Help: "จัดการ AGE keypair สำหรับ record ที่ sensitivity=private"}, run: cmdKey},
 }
 
 // Manifest returns the command surface in registry order. Exported for the

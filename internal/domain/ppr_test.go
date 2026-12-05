@@ -73,3 +73,56 @@ func TestPPRMultiHopSurfacesLinkedRecord(t *testing.T) {
 		t.Fatalf("expected 0 hits for abstention query, got %d", len(noHits))
 	}
 }
+
+func TestPPRCachedEdgesMatchInMemory(t *testing.T) {
+	recs := []store.Record{
+		{
+			ID: "lesson.aaaaaaaa", Layer: "lesson", Scope: "global", Status: "active",
+			Created: "2026-11-20", Decay: 1.0, Uses: 3,
+			Front: codec.Frontmatter{"title": "OAuth PKCE", "confidence": 0.95, "evidence": []string{"decision.bbbbbbbb"}},
+			Body:  "Always use oauth pkce challenge.",
+		},
+		{
+			ID: "decision.bbbbbbbb", Layer: "decision", Scope: "global", Status: "active",
+			Created: "2026-11-20", Decay: 1.0,
+			Front: codec.Frontmatter{"title": "Token Rotation", "confidence": 0.9},
+			Body:  "Rotate refresh tokens; see [id: lesson.cccccccc].",
+		},
+		{
+			ID: "lesson.cccccccc", Layer: "lesson", Scope: "global", Status: "active",
+			Created: "2026-11-20", Decay: 1.0,
+			Front: codec.Frontmatter{"title": "Keychain Storage", "confidence": 0.9},
+			Body:  "Hardware enclave.",
+		},
+	}
+	seeds := []string{"lesson.aaaaaaaa"}
+	inMem := pprIDs(recs, seeds, 10, nil)
+	cached := pprIDs(recs, seeds, 10, [][2]string{
+		{"lesson.aaaaaaaa", "decision.bbbbbbbb"},
+		{"decision.bbbbbbbb", "lesson.cccccccc"},
+	})
+	if len(inMem) == 0 || len(inMem) != len(cached) {
+		t.Fatalf("length mismatch: inMem=%v cached=%v", inMem, cached)
+	}
+	for i := range inMem {
+		if inMem[i] != cached[i] {
+			t.Fatalf("rank %d mismatch: inMem=%v cached=%v", i, inMem, cached)
+		}
+	}
+}
+
+func TestPickForQueryPropagatesLoadEdgesError(t *testing.T) {
+	recs := []store.Record{
+		{ID: "lesson.aaaaaaaa", Layer: "lesson", Scope: "global", Status: "active", Created: "2026-11-20", Decay: 1.0, Body: "oauth pkce"},
+	}
+	_, err := PickForQuery(recs, RetrievalOptions{
+		Query: "oauth pkce",
+		Scope: "global",
+		LoadEdges: func() ([][2]string, error) {
+			return nil, errf(1, "synthetic load edges failure")
+		},
+	})
+	if err == nil {
+		t.Fatal("PickForQuery must propagate LoadEdges error, got nil")
+	}
+}

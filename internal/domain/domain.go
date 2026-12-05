@@ -203,6 +203,13 @@ const (
 // commit. The write/commit failure contract follows store.WriteRecord.
 func Add(root string, rec store.Record, opts AddOptions) (AddResult, error) {
 	opts = opts.withDefaults()
+	opts.Source = strings.TrimSpace(opts.Source)
+	if strings.HasPrefix(opts.Source, "agent:") {
+		opts.Source = "agent:" + strings.TrimSpace(strings.TrimPrefix(opts.Source, "agent:"))
+	}
+	if strings.ContainsAny(opts.Source, " \t\r\n") {
+		return AddResult{}, errf(2, "source ห้ามมีช่องว่าง: %q", opts.Source)
+	}
 	sch, err := schema.LoadSchema(root)
 	if err != nil {
 		return AddResult{}, fmt.Errorf("domain: add: %w", err)

@@ -83,7 +83,7 @@ mem verify --check-external                    # schema/secret/path/dup/index + 
 mem stats
 ```
 
-See [`docs/advanced-usage.md`](docs/advanced-usage.md) for MCP surfaces, SIM rules, staleness/mentions, idempotent ingest, and lifecycle details, and [`docs/cli-commands.md`](docs/cli-commands.md) for the full 30-command reference.
+See [`docs/advanced-usage.md`](docs/advanced-usage.md) for MCP surfaces, SIM rules, staleness/mentions, idempotent ingest, and lifecycle details, and [`docs/cli-commands.md`](docs/cli-commands.md) for the full 31-command reference.
 
 ## Architecture
 
@@ -107,17 +107,24 @@ canonical git tree   derived index (.memory/, gitignored)
 
 ## Semantic search (optional)
 
-Embeddings are **off by default**. To enable local semantic search via Ollama (`http://127.0.0.1:11434`):
+Embeddings are **off by default**. To enable local semantic search via Ollama (`http://127.0.0.1:11434`) or a loopback OpenAI-compatible server (`openai-local`, e.g. LM Studio / `llama-server` at `http://127.0.0.1:1234/v1`):
 
 ```sh
 ollama pull nomic-embed-text
 mem embed set ollama && mem reindex
+# or: mem embed set openai-local --model nomic-embed-text && mem reindex
+```
+
+To manage AGE encryption keys for `sensitivity: private` records:
+
+```sh
+mem key init && mem key status
 ```
 
 Revert anytime with `mem embed set off && mem reindex`.
 
 ## Docs
 
-- [`docs/cli-commands.md`](docs/cli-commands.md) — 30-command CLI reference
+- [`docs/cli-commands.md`](docs/cli-commands.md) — 31-command CLI reference
 - [`docs/advanced-usage.md`](docs/advanced-usage.md) — MCP surfaces, SIM rules, lifecycle, and internals
 - [`docs/spec/design.md`](docs/spec/design.md) — architecture design spec

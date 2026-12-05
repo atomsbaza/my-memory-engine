@@ -62,6 +62,10 @@ type SelectOptions struct {
 	Dense    func(query string, limit int) ([]string, error)
 	DenseIDs []string
 
+	// LoadEdges optionally supplies precomputed (src, dst) graph edges from
+	// the derived index's rec_edges table so PPR avoids rescanning records.
+	LoadEdges func() ([][2]string, error)
+
 	// Indexed reports that the derived index exists, so the lexical vector
 	// rank list can be built. Python's vector_ids reads the index's vec/df
 	// tables, so those ranks exist only when the index does: on a home that
@@ -337,7 +341,15 @@ func SelectFrom(recs []store.Record, o SelectOptions) ([]store.Record, error) {
 					seeds = append(seeds, id)
 				}
 			}
-			graph50 = pprIDs(allRecs, seeds, selectLimit)
+			var preEdges [][2]string
+			if o.LoadEdges != nil {
+				var eerr error
+				preEdges, eerr = o.LoadEdges()
+				if eerr != nil {
+					return nil, eerr
+				}
+			}
+			graph50 = pprIDs(allRecs, seeds, selectLimit, preEdges)
 			if len(graph50) > 0 {
 				inHits := make(map[string]bool, len(hits))
 				for _, r := range hits {
@@ -646,7 +658,8 @@ type RetrievalOptions struct {
 	// Dense provides semantic ranks (embedding mode on); nil = off. The
 	// query is embedded once here and the rank list reused across the
 	// lesson/decision/handoff selections.
-	Dense func(query string, limit int) ([]string, error)
+	Dense     func(query string, limit int) ([]string, error)
+	LoadEdges func() ([][2]string, error)
 	// Indexed reports that the derived index exists. Python pick_for_query
 	// reads fts_ids and vector_ids from that index, so without it there are
 	// neither FTS nor vector ranks — only the score list feeds the fusion.
@@ -687,19 +700,29 @@ func PickForQuery(recs []store.Record, o RetrievalOptions) ([]ScoredRecord, erro
 		}
 	}
 
+	var loadEdges func() ([][2]string, error)
+	if len(qTokens) > 0 && o.LoadEdges != nil {
+		cachedEdges, eerr := o.LoadEdges()
+		if eerr != nil {
+			return nil, eerr
+		}
+		loadEdges = func() ([][2]string, error) { return cachedEdges, nil }
+	}
+
 	var hits []ScoredRecord
 	for _, layer := range []string{"lesson", "decision", "handoff"} {
 		sel, serr := SelectFrom(recs, SelectOptions{
-			Scope:    o.Scope,
-			Layers:   []string{layer},
-			Query:    o.Query,
-			Limit:    o.Limit,
-			AsOf:     o.AsOf,
-			Scoring:  &w,
-			FTSIDs:   fts50,
-			VecIDs:   vec50,
-			DenseIDs: dense50,
-			Indexed:  o.Indexed,
+			Scope:     o.Scope,
+			Layers:    []string{layer},
+			Query:     o.Query,
+			Limit:     o.Limit,
+			AsOf:      o.AsOf,
+			Scoring:   &w,
+			FTSIDs:    fts50,
+			VecIDs:    vec50,
+			DenseIDs:  dense50,
+			LoadEdges: loadEdges,
+			Indexed:   o.Indexed,
 		})
 		if serr != nil {
 			return nil, serr

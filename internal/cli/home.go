@@ -41,25 +41,25 @@ func (e *Env) schemaOf(root string) (schema.Schema, error) {
 	return sch, nil
 }
 
-// ftsSeam opens the derived index and returns its search function plus a close
-// hook. With no index file the seam is nil (the Python "no index file" state:
-// selection still works from the lexical vector ranks) unless rebuild is set,
-// in which case the index is rebuilt first.
-func (e *Env) ftsSeam(root string, rebuild bool) (func(string, int) ([]string, error), func(), error) {
+// ftsSeam opens the derived index and returns its search function, edge loader,
+// and close hook. With no index file both seams are nil (selection still works
+// from the lexical vector ranks) unless rebuild is set, in which case the index
+// is rebuilt first.
+func (e *Env) ftsSeam(root string, rebuild bool) (func(string, int) ([]string, error), func() ([][2]string, error), func(), error) {
 	path := index.IndexPath(root)
 	if _, err := os.Stat(path); err != nil {
 		if !rebuild {
-			return nil, func() {}, nil
+			return nil, nil, func() {}, nil
 		}
 		if rerr := domain.ReindexRoot(root); rerr != nil {
-			return nil, nil, rerr
+			return nil, nil, nil, rerr
 		}
 	}
 	ix, err := index.Open(path)
 	if err != nil {
-		return nil, nil, fmt.Errorf("index %s: %w", path, err)
+		return nil, nil, nil, fmt.Errorf("index %s: %w", path, err)
 	}
-	return ix.Search, func() { _ = ix.Close() }, nil
+	return ix.Search, ix.Edges, func() { _ = ix.Close() }, nil
 }
 
 // contextRequest is the shared input of `mem context` and the session-start
@@ -85,7 +85,7 @@ func (e *Env) contextText(root string, o contextRequest) (string, []store.Record
 	if err != nil {
 		return "", nil, err
 	}
-	fts, closer, err := e.ftsSeam(root, false)
+	fts, loadEdges, closer, err := e.ftsSeam(root, false)
 	if err != nil {
 		return "", nil, err
 	}
@@ -116,6 +116,7 @@ func (e *Env) contextText(root string, o contextRequest) (string, []store.Record
 		ExternalHits: extHits,
 		Scoring:      &scoring,
 		FTS:          fts,
+		LoadEdges:    loadEdges,
 		Indexed:      fts != nil,
 	})
 	if err != nil {
