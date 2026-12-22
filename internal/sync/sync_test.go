@@ -352,3 +352,26 @@ func countCalls(calls []string, verb string) int {
 	}
 	return n
 }
+
+// A home inside someone else's repository has no history of its own: treating
+// the parent as its repository would commit files outside the home.
+func TestNestedHomeIsNotTheParentRepo(t *testing.T) {
+	parent := t.TempDir()
+	run := func(args ...string) string { return runGit(t, parent, args...) }
+	run("init", "-q")
+	run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "base")
+	home := filepath.Join(parent, "memory")
+	write(t, parent, "unrelated.txt", "x\n")
+	write(t, home, "a.md", "x\n")
+	before := run("rev-parse", "HEAD") + run("status", "--porcelain")
+
+	if repo, err := IsRepo(home, Options{}); err != nil || repo {
+		t.Errorf("IsRepo(nested home) = %v, %v; want false, nil", repo, err)
+	}
+	if n, err := CommitAll(home, "m", Options{}); err == nil {
+		t.Errorf("CommitAll(nested home) = %d, nil; want a refusal", n)
+	}
+	if after := run("rev-parse", "HEAD") + run("status", "--porcelain"); after != before {
+		t.Errorf("parent repository changed:\nbefore %s\nafter  %s", before, after)
+	}
+}
