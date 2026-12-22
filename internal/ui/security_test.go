@@ -4,10 +4,12 @@ package ui
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -455,5 +457,41 @@ func TestS10LogIgnored(t *testing.T) {
 	git(t, home, "add", "-f", domain.RecallLogRel)
 	if got := s.ok("GET", "/api/status", "")["log_ignored"]; got != false {
 		t.Errorf("tracked log: log_ignored = %v, want false", got)
+	}
+}
+
+func TestS6UnknownSensitivityIsHidden(t *testing.T) {
+	for value, visible := range map[string]bool{
+		"public": true, "internal": true, "": true,
+		"Private": false, "[private]": false, "private # note": false, "secret": false,
+	} {
+		home := testHome(t)
+		line := "sensitivity: " + value + "\n"
+		if value == "" {
+			line = ""
+		}
+		put(t, home, "lessons/odd.md", "---\nid: lesson.0dd00001\ntitle: ODDTITLE\nlayer: lesson\nscope: global\nstatus: active\n"+line+"---\nODDBODY\n")
+		r := start(t, home).call("GET", "/api/records/lesson.0dd00001", "")
+		if got := strings.Contains(string(r.body), "ODDBODY") && strings.Contains(string(r.body), "ODDTITLE"); got != visible {
+			t.Errorf("sensitivity %q: visible = %v, want %v", value, got, visible)
+		}
+	}
+}
+
+func TestNoWriteStartsAfterShutdown(t *testing.T) {
+	home := testHome(t)
+	s := start(t, home)
+	before := snapshotTree(t, home)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_ = s.Shutdown(ctx)
+	req := httptest.NewRequest("POST", "/", strings.NewReader(`{"action":"keep"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", idBusy)
+	if _, err := s.postAction(httptest.NewRecorder(), req); err == nil {
+		t.Error("a write ran after Shutdown")
+	}
+	if snapshotTree(t, home) != before {
+		t.Error("the home changed after Shutdown")
 	}
 }

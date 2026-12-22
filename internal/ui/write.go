@@ -152,6 +152,9 @@ func (s *Server) postAction(w http.ResponseWriter, r *http.Request) (any, error)
 
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+	if s.closed {
+		return nil, errClosed
+	}
 	change, err := apply()
 	if err != nil {
 		return nil, curationError(err)
@@ -175,6 +178,9 @@ func (s *Server) postUndo(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+	if s.closed {
+		return nil, errClosed
+	}
 	if len(s.undo) == 0 {
 		return nil, apiErr(http.StatusConflict, "conflict", "ไม่มีอะไรให้ undo")
 	}

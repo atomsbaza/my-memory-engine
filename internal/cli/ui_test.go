@@ -184,9 +184,25 @@ func TestUIServeOpenAndNewLink(t *testing.T) {
 	if !strings.HasPrefix(u.link, "http://127.0.0.1:") || u.stdout.String() != u.link+"\n" {
 		t.Fatalf("stdout = %q, link = %q", u.stdout, u.link)
 	}
-	if opened := <-u.opened; opened != u.link {
-		t.Errorf("opened %q", opened)
+	// The opener's arguments are visible to other processes: no code in them.
+	page := <-u.opened
+	if strings.Contains(page, "code=") {
+		t.Errorf("the login code is in the opener's arguments: %q", page)
 	}
+	doc, err := os.ReadFile(page)
+	if err != nil || !strings.Contains(string(doc), `content="0;url=`+u.link+`"`) {
+		t.Errorf("opener page = %q, %v", doc, err)
+	}
+	if info, err := os.Stat(page); err == nil && runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Errorf("opener page mode = %v", info.Mode())
+	}
+	t.Cleanup(func() { // runs before startUI's cleanup, so stop first
+		u.stop()
+		u.wait()
+		if _, err := os.Stat(page); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("opener page left behind: %v", err)
+		}
+	})
 	// Enter prints a fresh link, which replaces the first.
 	if _, err := io.WriteString(u.stdin, "\n"); err != nil {
 		t.Fatal(err)

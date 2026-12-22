@@ -14,9 +14,19 @@ import (
 	"github.com/atomsbaza/my-memory-engine/internal/store"
 )
 
-// isPrivate reports a record marked private or holding an age ciphertext.
+// isPrivate reports a record marked private or holding an age ciphertext. Files
+// are not validated on read, so any marking other than the known open ones
+// ("Private", "[private]", …) counts as private.
 func isPrivate(r store.Record) bool {
-	return r.Sensitivity == "private" || priv.IsEncrypted(r.Body)
+	if r.Sensitivity == "private" || priv.IsEncrypted(r.Body) {
+		return true
+	}
+	switch v, marked := r.Front["sensitivity"]; v {
+	case "public", "internal", "quarantine":
+		return false
+	default:
+		return marked
+	}
 }
 
 // isHidden reports a record whose text is withheld: private ones until a

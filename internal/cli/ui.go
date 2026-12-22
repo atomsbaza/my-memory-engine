@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -81,10 +82,16 @@ func cmdUI(e *Env, c command, argv []string) int {
 		fmt.Fprintln(e.Stdout, link)
 		fmt.Fprintln(e.Stderr, "mem: ลิงก์ใช้ได้ครั้งเดียวภายใน 60 วินาที — กด Enter เพื่อรับลิงก์ใหม่ · Ctrl-C เพื่อหยุด")
 		if !*noOpen {
+			page, remove, perr := openerPage(link)
+			defer remove()
 			// The launcher may stay alive as long as the browser does.
 			open := uiOpenBrowser
 			go func() {
-				if oerr := open(link); oerr != nil {
+				oerr := perr
+				if oerr == nil {
+					oerr = open(page)
+				}
+				if oerr != nil {
 					fmt.Fprintf(e.Stderr, "mem: เปิด browser ไม่ได้ (%v) — เปิด URL ด้านบนเอง\n", oerr)
 				}
 			}()
@@ -155,20 +162,39 @@ func (e *Env) inspectRecall(root string) ui.RecallFunc {
 	}
 }
 
-// openBrowser hands link to the desktop's URL opener.
-func openBrowser(link string) error {
+// openerPage writes a page that redirects to link, readable by this user only.
+// The opener gets its path: a link passed as an argument would show the login
+// code to every process that can list this one's. remove is never nil.
+func openerPage(link string) (page string, remove func(), err error) {
+	dir, err := os.MkdirTemp("", "mem-ui-") // mode 0700
+	if err != nil {
+		return "", func() {}, errors.New("สร้างไฟล์ชั่วคราวไม่ได้")
+	}
+	// Nothing is lost if this fails: the code inside is dead after 60 seconds.
+	remove = func() { _ = os.RemoveAll(dir) }
+	page = filepath.Join(dir, "open.html")
+	doc := `<!doctype html><meta charset="utf-8"><title>mem ui</title><meta http-equiv="refresh" content="0;url=` +
+		html.EscapeString(link) + `"><p>กำลังเปิด mem ui…</p>` + "\n"
+	if err := os.WriteFile(page, []byte(doc), 0o600); err != nil {
+		return "", remove, errors.New("สร้างไฟล์ชั่วคราวไม่ได้")
+	}
+	return page, remove, nil
+}
+
+// openBrowser hands a local page to the desktop's opener.
+func openBrowser(page string) error {
 	var candidates [][]string
 	switch runtime.GOOS {
 	case "darwin":
-		candidates = [][]string{{"open", link}}
+		candidates = [][]string{{"open", page}}
 	case "windows":
-		candidates = [][]string{{"rundll32", "url.dll,FileProtocolHandler", link}}
+		candidates = [][]string{{"rundll32", "url.dll,FileProtocolHandler", page}}
 	default: // wslview reaches the Windows browser from WSL
-		candidates = [][]string{{"wslview", link}, {"xdg-open", link}}
+		candidates = [][]string{{"wslview", page}, {"xdg-open", page}}
 	}
 	var err error
 	for _, c := range candidates {
-		// Run's error names the program only, never the link with its code.
+		// Run's error names the program only.
 		if err = exec.Command(c[0], c[1:]...).Run(); err == nil {
 			return nil
 		}

@@ -129,7 +129,7 @@ func Flags(recs []store.Record, l *Log, st Stats, now time.Time) []Flag
 ### 5.1 Security requirements
 
 - S1. Bind 127.0.0.1 only. No flag to change it.
-- S2. 32 random bytes per run as a bearer token. The opened URL carries only a **single-use code** in the fragment, valid 60 seconds, exchanged by `POST /api/session` for the token, which lives in `sessionStorage`. The URL is also printed. Every other `/api/` request needs `Authorization: Bearer`; compare in constant time. No cookies.
+- S2. 32 random bytes per run as a bearer token. The opened URL carries only a **single-use code** in the fragment, valid 60 seconds, exchanged by `POST /api/session` for the token, which lives in `sessionStorage`. The URL is also printed. The browser opener receives a private temporary redirect page, never the URL, because process arguments are visible to other local users. Every other `/api/` request needs `Authorization: Bearer`; compare in constant time. No cookies.
 - S3. On every request, static assets included: reject a `Host` other than `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding). Reject a present `Origin` that is not one of the two.
 - S4. CSP `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, plus `nosniff`, `no-referrer`, and `no-store` on `/api/`.
 - S5. Record text, titles and log excerpts are untrusted. The client uses `textContent` only; no `innerHTML`, `eval`, inline script or inline handler, and no links built from record text.

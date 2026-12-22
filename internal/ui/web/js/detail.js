@@ -12,7 +12,7 @@ export function createDetailView(ctx) {
     const myCtrl = (ctrl = new AbortController());
     const myHistCtrl = (histCtrl = new AbortController());
     const mySeq = ++seq;
-    Object.assign(state, { id, record: null, history: [], revealed: null, revealError: "", loading: true, historyLoading: true, error: "", historyError: "" });
+    Object.assign(state, { id, record: null, history: [], revealed: null, revealError: "", revealing: false, loading: true, historyLoading: true, error: "", historyError: "" });
     render();
     try {
       const rec = await apiRequest(`/api/records/${encodeURIComponent(id)}`, { signal: myCtrl.signal });
@@ -35,14 +35,15 @@ export function createDetailView(ctx) {
 
   async function reveal() {
     if (!state.record || state.revealing) return;
+    const mySeq = seq; // the answer belongs to this record only
     state.revealing = true; state.revealError = ""; render();
     try {
       const res = await apiRequest(`/api/records/${encodeURIComponent(state.id)}/reveal`, { method: "POST" });
-      if (!isActiveView()) return;
+      if (mySeq !== seq || !isActiveView()) return;
       state.revealed = res; state.revealing = false;
       ctx.announce("แสดงเนื้อหาส่วนตัวแล้ว"); render();
     } catch (err) {
-      if (!isActiveView()) return;
+      if (mySeq !== seq || !isActiveView()) return;
       state.revealing = false; state.revealError = err.message || "ไม่สามารถแสดงเนื้อหาได้";
       ctx.announce(state.revealError); render();
     }
@@ -151,6 +152,6 @@ export function createDetailView(ctx) {
 
   return {
     mount(el, _q, id) { rootEl = el; loadRecord(id); },
-    unmount() { if (ctrl) ctrl.abort(); if (histCtrl) histCtrl.abort(); state.revealed = null; rootEl = null; },
+    unmount() { if (ctrl) ctrl.abort(); if (histCtrl) histCtrl.abort(); seq++; state.revealed = null; rootEl = null; },
   };
 }

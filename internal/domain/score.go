@@ -157,7 +157,7 @@ func halfLifeDays(rec store.Record) float64 {
 			}
 			return math.Max(0.1, num*halfLifeMult[unit])
 		}
-		if f, err := strconv.ParseFloat(s, 64); err == nil {
+		if f, err := strconv.ParseFloat(s, 64); err == nil && !math.IsNaN(f) {
 			return math.Max(0.1, f)
 		}
 	}
@@ -239,23 +239,25 @@ func scalarString(v any) string {
 // ---------------------------------------------------------------------------
 
 // confValue mirrors Python float(meta.get("confidence", 0.8)) with the
-// except-fallback 0.8 for unparsable values.
+// except-fallback 0.8 for unparsable values. A value outside [0,1], "inf" and
+// "nan" included, is no confidence either: files are not validated on read, and
+// one such record would outrank everything.
 func confValue(fm codec.Frontmatter) float64 {
-	v, ok := fm["confidence"]
-	if !ok || v == nil {
-		return 0.8
-	}
-	switch x := v.(type) {
+	f := 0.8
+	switch x := fm["confidence"].(type) {
 	case float64:
-		return x
+		f = x
 	case int:
-		return float64(x)
+		f = float64(x)
 	case string:
-		if f, err := strconv.ParseFloat(strings.TrimSpace(x), 64); err == nil {
-			return f
+		if v, err := strconv.ParseFloat(strings.TrimSpace(x), 64); err == nil {
+			f = v
 		}
 	}
-	return 0.8
+	if !(f >= 0 && f <= 1) {
+		return 0.8
+	}
+	return f
 }
 
 // recText reconstructs the record's full file text (front-matter + body)

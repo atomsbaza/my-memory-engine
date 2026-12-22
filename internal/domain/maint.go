@@ -16,8 +16,10 @@
 package domain
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -115,6 +117,11 @@ func Archive(root string, o ArchiveOptions) (ArchiveResult, error) {
 		}
 
 		for _, c := range cands {
+			for _, rel := range []string{c.rec.Rel, path.Join("_archive", c.rec.Layer, filepath.Base(c.rec.Path))} {
+				if cerr := checkContained(root, rel); cerr != nil && !errors.Is(cerr, os.ErrNotExist) {
+					return fmt.Errorf("domain: archive %s: %w", c.rec.ID, cerr)
+				}
+			}
 			m := cloneFront(c.rec.Front)
 			m["status"] = "archived"
 			m["archived_at"] = today()

@@ -86,6 +86,7 @@ type Server struct {
 
 	// writeMu serialises writes and guards undo and handled.
 	writeMu sync.Mutex
+	closed  bool            // no write may start any more
 	undo    []domain.Change // oldest first; holds file bytes in memory only
 	handled int
 }
@@ -164,6 +165,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+	s.closed = true // a request still queued on the mutex must not begin
 	// Serve may never have run; then the listener is still ours to close.
 	if cerr := s.ln.Close(); cerr != nil && !errors.Is(cerr, net.ErrClosed) {
 		err = errors.Join(err, cerr)
@@ -309,7 +311,12 @@ func (s *Server) routes() http.Handler {
 				s.fail(w, rt.method+" "+rt.pattern, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, v)
+			data, err := json.Marshal(v)
+			if err != nil {
+				s.fail(w, rt.method+" "+rt.pattern, failed("encode", err))
+				return
+			}
+			writeJSON(w, http.StatusOK, json.RawMessage(data))
 		})
 	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
@@ -356,6 +363,7 @@ func badRequest(message string) error { return apiErr(http.StatusBadRequest, "ba
 
 var (
 	errInternal = apiErr(http.StatusInternalServerError, "internal", "เกิดข้อผิดพลาดภายใน — ดู terminal ที่รัน mem ui")
+	errClosed   = apiErr(http.StatusServiceUnavailable, "internal", "mem ui กำลังปิด")
 	errNotFound = apiErr(http.StatusNotFound, "not_found", "ไม่พบ record")
 )
 

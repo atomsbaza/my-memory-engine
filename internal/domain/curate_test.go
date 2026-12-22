@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	stdsync "sync"
 	"testing"
@@ -615,4 +616,89 @@ func TestEditFront(t *testing.T) {
 			t.Errorf("%s:\n got %q (%v)\nwant %q", c.name, got, err, c.want)
 		}
 	}
+}
+
+// A cloned store may track symlinks. Writing through one would put the text of
+// a record, chosen by whoever wrote it, anywhere the user can write.
+func TestWritesNeverFollowSymlinksOutOfTheHome(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need privileges")
+	}
+	for name, plant := range map[string]func(t *testing.T, root, outside string){
+		"archive layer": func(t *testing.T, root, outside string) {
+			if err := os.MkdirAll(filepath.Join(root, "_archive"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, filepath.Join(root, "_archive", "lesson")); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"archive root": func(t *testing.T, root, outside string) {
+			if err := os.Symlink(outside, filepath.Join(root, "_archive")); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		for op, archive := range map[string]func(root string) error{
+			"ArchiveOne": func(root string) error { _, err := ArchiveOne(root, curOld); return err },
+			"Archive":    func(root string) error { _, err := Archive(root, ArchiveOptions{Threshold: 1e9}); return err },
+		} {
+			t.Run(name+"/"+op, func(t *testing.T) {
+				root, outside := curateHome(t), t.TempDir()
+				_ = os.RemoveAll(filepath.Join(root, "_archive"))
+				plant(t, root, outside)
+				before := readRel(t, root, "lessons/"+filepath.Base(pathOf(t, root, curOld)))
+				if err := archive(root); !errors.Is(err, ErrInvalid) {
+					t.Errorf("err = %v, want ErrInvalid", err)
+				}
+				var leaked []string
+				_ = filepath.WalkDir(outside, func(p string, d os.DirEntry, _ error) error {
+					if !d.IsDir() {
+						leaked = append(leaked, p)
+					}
+					return nil
+				})
+				if len(leaked) > 0 {
+					t.Errorf("wrote outside the home: %v", leaked)
+				}
+				if after := readRel(t, root, "lessons/"+filepath.Base(pathOf(t, root, curOld))); after != before {
+					t.Errorf("record changed by a refused archive")
+				}
+			})
+		}
+	}
+	t.Run("symlinked record", func(t *testing.T) {
+		root := curateHome(t)
+		path := pathOf(t, root, curOld)
+		target := filepath.Join(t.TempDir(), "elsewhere.md")
+		if err := os.Rename(path, target); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+		for _, op := range curateOps {
+			if _, err := op.run(root); !errors.Is(err, ErrInvalid) {
+				t.Errorf("%s: err = %v, want ErrInvalid", op.action, err)
+			}
+		}
+		if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("the link was replaced")
+		}
+	})
+}
+
+func pathOf(t *testing.T, root, id string) string {
+	t.Helper()
+	recs, err := store.Scan(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range recs {
+		if r.ID == id {
+			return r.Path
+		}
+	}
+	t.Fatalf("no record %s", id)
+	return ""
 }

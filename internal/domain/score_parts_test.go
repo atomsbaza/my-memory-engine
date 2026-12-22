@@ -2,6 +2,9 @@ package domain
 
 import (
 	"maps"
+	"math"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -200,6 +203,28 @@ func TestScorePartsSumToScore(t *testing.T) {
 						t.Fatalf("%s wc=%v wr=%v conf=%d: parts sum %x, Score %x", c.name, wc, wr, conf, got, want)
 					}
 				}
+			}
+		}
+	}
+}
+
+// A hand-written or synced record can hold any text; a score that is not a
+// number would put it first in every recall.
+func TestScoreIsAlwaysFinite(t *testing.T) {
+	pinLocalClock(t)
+	for _, key := range []string{"confidence", "half_life", "decay"} {
+		for _, v := range []string{"inf", "-inf", "nan", "1e999", "7", "-3"} {
+			path := filepath.Join(t.TempDir(), "r.md")
+			text := "---\nid: lesson.0000000a\ntitle: cache\nlayer: lesson\nscope: global\nstatus: active\nlast_used: 2026-01-05\n" + key + ": " + v + "\n---\ncache key\n"
+			if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			rec, err := store.ReadRecord(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if s := Score(rec, "cache key", "", DefaultScoring); math.IsNaN(s) || math.IsInf(s, 0) || s > 50 {
+				t.Errorf("%s: %s gives score %v", key, v, s)
 			}
 		}
 	}

@@ -210,6 +210,11 @@ func curate(root, id, action string, plan func(c *curation) (string, error)) (Ch
 		if err != nil {
 			return err
 		}
+		for _, f := range c.files {
+			if err := checkContained(root, f.Rel); err != nil {
+				return err
+			}
+		}
 		if err := applyFiles(root, c.files); err != nil {
 			return err
 		}
@@ -321,6 +326,41 @@ func introducedViolation(sch *schema.Schema, front, set codec.Frontmatter) error
 		}
 	}
 	return nil
+}
+
+// checkContained refuses a write target that is not a regular file inside the
+// home once symlinks are resolved. A cloned store can track symlinks, and a
+// write through one would put a record's text wherever the link points.
+func checkContained(root, rel string) error {
+	local := filepath.FromSlash(rel)
+	if !filepath.IsLocal(local) {
+		return fmt.Errorf("%w: path อยู่นอก memory home", ErrInvalid)
+	}
+	path := filepath.Join(root, local)
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: %s ไม่ใช่ไฟล์ปกติ (symlink?)", ErrInvalid, rel)
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	home, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	// The deepest directory that exists decides where the file would land.
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return fmt.Errorf("%w: %s ชี้ไปที่ที่เปิดไม่ได้", ErrInvalid, rel)
+		}
+		inside, err := filepath.Rel(home, real)
+		if err != nil || !filepath.IsLocal(inside) {
+			return fmt.Errorf("%w: %s ชี้ออกนอก memory home", ErrInvalid, rel)
+		}
+		return nil
+	}
 }
 
 // applyFiles brings every file to its After state, or none of them. Files are
