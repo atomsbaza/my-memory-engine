@@ -369,7 +369,7 @@ func TestRecallInspector(t *testing.T) {
 		t.Errorf("rendered_text = %q, used_chars = %v", text, got["used_chars"])
 	}
 	// Words past the cap do not count.
-	long := s.ok("POST", "/api/recall", `{"prompt":"`+strings.Repeat("x", promptCap)+` run the test suite before commit"}`)
+	long := s.ok("POST", "/api/recall", `{"prompt":"`+strings.Repeat("x", hook.PromptCap)+` run the test suite before commit"}`)
 	if long["too_short"] != true {
 		t.Errorf("prompt was not capped: %v", long)
 	}
