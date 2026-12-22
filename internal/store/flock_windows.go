@@ -3,6 +3,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -30,6 +31,13 @@ var (
 // LOCKFILE_FAIL_IMMEDIATELY the acquire blocks, like flock(LOCK_EX).
 const lockfileExclusiveLock = 0x00000002
 
+// lockfileFailImmediately is LOCKFILE_FAIL_IMMEDIATELY: a held lock is
+// reported as ERROR_LOCK_VIOLATION instead of waited for.
+const (
+	lockfileFailImmediately = 0x00000001
+	errorLockViolation      = syscall.Errno(33)
+)
+
 // overlapped mirrors OVERLAPPED. For a synchronous handle LockFileEx
 // only needs the zero value.
 type overlapped struct {
@@ -39,6 +47,20 @@ type overlapped struct {
 }
 
 func lockRoot(root string) (func(), error) {
+	return lockFileEx(root, lockfileExclusiveLock)
+}
+
+// tryLockRoot is lockRoot without the wait: ok is false when another holder
+// has the lock.
+func tryLockRoot(root string) (unlock func(), ok bool, err error) {
+	unlock, err = lockFileEx(root, lockfileExclusiveLock|lockfileFailImmediately)
+	if errors.Is(err, errorLockViolation) || errors.Is(err, syscall.ERROR_IO_PENDING) {
+		return nil, false, nil
+	}
+	return unlock, err == nil, err
+}
+
+func lockFileEx(root string, flags uintptr) (func(), error) {
 	dir := filepath.Join(root, ".memory")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("store: lock %s: %w", dir, err)
@@ -52,7 +74,7 @@ func lockRoot(root string) (func(), error) {
 	// the same byte, so exactly one writer proceeds at a time.
 	var ol overlapped
 	r1, _, errno := syscall.SyscallN(procLockFileEx.Addr(),
-		uintptr(h), lockfileExclusiveLock, 0, 1, 0, uintptr(unsafe.Pointer(&ol)))
+		uintptr(h), flags, 0, 1, 0, uintptr(unsafe.Pointer(&ol)))
 	if r1 == 0 {
 		f.Close()
 		return nil, fmt.Errorf("store: lock %s\\.lock: %w", dir, errno)

@@ -24,6 +24,12 @@ func TestInitScaffoldsUsableHome(t *testing.T) {
 		}
 	}
 
+	// The recall log holds prompt excerpts: git must not pick it up.
+	writeFile(t, target, "ops/recall-log.jsonl", "{}\n")
+	if st := git(t, target, "status", "--porcelain", "-uall"); strings.Contains(st, "recall-log") {
+		t.Fatalf("git would commit the recall log of a fresh home:\n%s", st)
+	}
+
 	code, out, stderr = runHome(t, target, "", "verify")
 	mustCode(t, ExitOK, code, out, stderr, "verify fresh home")
 	if !strings.Contains(out, "0 records · 0 problems") {

@@ -106,7 +106,8 @@ func cmdInit(e *Env, c command, argv []string) int {
 	}{
 		{"schema/taxonomy.json", append(taxonomy, '\n')},
 		{"schema/agents.json", append(agents, '\n')},
-		{".gitignore", []byte(".memory/\n*.sqlite\n")},
+		// The recall log holds prompt excerpts and must stay on this machine.
+		{".gitignore", []byte(".memory/\n*.sqlite\n" + domain.RecallLogRel + "\n")},
 	}
 	for _, f := range files {
 		path := filepath.Join(root, filepath.FromSlash(f.rel))

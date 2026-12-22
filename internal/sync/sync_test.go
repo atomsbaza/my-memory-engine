@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/atomsbaza/my-memory-engine/internal/store"
 )
 
 // repo makes a throwaway git repo.
@@ -83,6 +85,50 @@ func TestCommitAllCountsAndSkips(t *testing.T) {
 	n, err = CommitAll(dir, "custom", Options{})
 	if err != nil || n != 0 {
 		t.Fatalf("second CommitAll = (%d, %v), want (0, nil)", n, err)
+	}
+}
+
+// CommitAll must not commit conflict markers while a merge or rebase waits for
+// a human.
+func TestCommitAllRefusesWhileGitBusy(t *testing.T) {
+	dir := repo(t)
+	write(t, dir, "lessons/a.md", "base\n")
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-q", "-m", "base")
+	main := strings.TrimSpace(runGit(t, dir, "rev-parse", "--abbrev-ref", "HEAD"))
+	runGit(t, dir, "checkout", "-q", "-b", "side")
+	write(t, dir, "lessons/a.md", "side\n")
+	runGit(t, dir, "commit", "-q", "-am", "side")
+	runGit(t, dir, "checkout", "-q", main)
+	write(t, dir, "lessons/a.md", "main\n")
+	runGit(t, dir, "commit", "-q", "-am", "main")
+	head := runGit(t, dir, "rev-parse", "HEAD")
+
+	for _, op := range []string{"merge", "rebase"} {
+		cmd := exec.Command("git", op, "side")
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err == nil {
+			t.Fatalf("precondition: git %s must conflict\n%s", op, out)
+		}
+		before := runGit(t, dir, "status", "--porcelain")
+		n, err := CommitAll(dir, "", Options{})
+		if err == nil || n != 0 {
+			t.Fatalf("CommitAll during a %s = (%d, %v), want a refusal", op, n, err)
+		}
+		if !errors.Is(err, store.ErrGitBusy) {
+			t.Fatalf("CommitAll during a %s: err = %v, want ErrGitBusy", op, err)
+		}
+		if after := runGit(t, dir, "status", "--porcelain"); after != before {
+			t.Fatalf("a refused CommitAll changed the index during a %s:\n%s\nwant\n%s", op, after, before)
+		}
+		runGit(t, dir, op, "--abort")
+		if got := runGit(t, dir, "rev-parse", "HEAD"); got != head {
+			t.Fatalf("HEAD moved during a %s: %s want %s", op, got, head)
+		}
+	}
+	write(t, dir, "lessons/b.md", "after\n")
+	if n, err := CommitAll(dir, "", Options{}); err != nil || n != 1 {
+		t.Fatalf("CommitAll after the abort = (%d, %v), want (1, nil)", n, err)
 	}
 }
 

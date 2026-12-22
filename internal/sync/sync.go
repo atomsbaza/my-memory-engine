@@ -30,6 +30,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/atomsbaza/my-memory-engine/internal/store"
 )
 
 // DefaultRetries is the Python baseline's push attempt budget.
@@ -163,8 +165,13 @@ func Dirty(root string, o Options) ([]string, error) {
 }
 
 // CommitAll stages every change and commits it when there is anything to
-// commit. It returns the number of staged paths (0 = nothing to do).
+// commit. It returns the number of staged paths (0 = nothing to do). While a
+// rebase or merge is in progress it refuses with store.ErrGitBusy and stages
+// nothing: "add -A" would mark the conflicts resolved, markers included.
 func CommitAll(root, message string, o Options) (int, error) {
+	if err := store.CheckGitBusy(root); err != nil {
+		return 0, fmt.Errorf("commit: %w", err)
+	}
 	if _, err := o.git(root, "add", "-A"); err != nil {
 		return 0, err
 	}

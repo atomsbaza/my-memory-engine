@@ -516,13 +516,23 @@ func Add(root string, rec store.Record, opts AddOptions) (AddResult, error) {
 	}
 
 	if target != nil {
-		oldFM := cloneFront(target.Front)
-		oldFM["status"] = "superseded"
-		oldFM["superseded_by"] = recID
-		if strField(oldFM, "valid_to") == "" {
-			oldFM["valid_to"] = today()
-		}
-		if rerr := rewriteRecord(target.Path, target.Body, oldFM); rerr != nil {
+		// The scan above is stale by now: read the record again under the lock.
+		// WriteRecordWith has released that lock, so this does not nest.
+		rerr := store.WithLock(root, func() error {
+			old, rerr := store.ReadRecord(target.Path)
+			if rerr != nil {
+				return rerr
+			}
+			if old.ID != target.ID {
+				return fmt.Errorf("%s now holds another record (%q)", target.Rel, old.ID)
+			}
+			oldFM := cloneFront(old.Front)
+			for k, v := range supersededFields(old.Front, recID) {
+				oldFM[k] = v
+			}
+			return rewriteRecord(old.Path, old.Body, oldFM)
+		})
+		if rerr != nil {
 			return res, fmt.Errorf("domain: add %s persisted but supersede rewrite of %s failed: %w", recID, target.ID, rerr)
 		}
 		res.Superseded = target.ID
