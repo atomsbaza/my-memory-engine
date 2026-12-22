@@ -1,6 +1,121 @@
 <!doctype html>
 <html lang="th">
-<meta charset="utf-8">
-<title>mem ui</title>
-<p>mem ui</p>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>mem ui</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div id="gate" class="gate" hidden>
+    <div class="gate-card" role="alert">
+      <h1 id="gate-title" class="gate-title"></h1>
+      <p id="gate-message" class="gate-message"></p>
+      <div id="gate-actions" class="gate-actions"></div>
+    </div>
+  </div>
+
+  <div id="app" class="app-shell">
+    <aside class="sidebar" aria-label="การนำทางหลัก">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">mem ui</span>
+      </div>
+      <nav class="nav-list">
+        <a href="#/inbox" class="nav-item" data-route="inbox">
+          <span class="nav-label">Inbox</span>
+          <span id="nav-count-inbox" class="nav-count">0</span>
+        </a>
+        <a href="#/browse" class="nav-item" data-route="browse">
+          <span class="nav-label">Browse</span>
+          <span id="nav-count-records" class="nav-count">0</span>
+        </a>
+        <a href="#/recall" class="nav-item" data-route="recall">
+          <span class="nav-label">Recall Inspector</span>
+        </a>
+      </nav>
+      <div class="sidebar-footer">
+        <div id="sidebar-version" class="sidebar-meta mono"></div>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        <form id="global-search-form" class="search-form" role="search">
+          <label class="sr-only" for="global-search">ค้นหาความจำ</label>
+          <input
+            id="global-search"
+            class="search-input"
+            type="search"
+            placeholder="ค้นหาความจำ… (กด /)"
+            autocomplete="off"
+          >
+        </form>
+        <div class="topbar-status">
+          <span id="store-chip" class="chip chip-store">…</span>
+          <span id="sync-status" class="sync-status"></span>
+          <span class="host-pill">
+            <span class="host-dot" aria-hidden="true"></span>
+            <span class="mono">127.0.0.1</span>
+          </span>
+        </div>
+      </header>
+
+      <div id="system-banners" class="banner-stack" aria-live="polite"></div>
+
+      <main id="view-root" class="view-root" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <div id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+  <div id="toast-region" class="toast-region" aria-live="polite"></div>
+
+  <dialog id="scope-dialog" class="modal" aria-labelledby="scope-dialog-title">
+    <form id="scope-form" method="dialog" class="modal-body">
+      <div class="modal-header">
+        <h2 id="scope-dialog-title" class="modal-title">เปลี่ยน scope</h2>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-dialog="scope-dialog" aria-label="ปิด">ปิด</button>
+      </div>
+      <p id="scope-dialog-record" class="modal-sub mono"></p>
+      <div id="scope-ineffective-warning" class="amber-panel" hidden>
+        <strong class="amber-title">หมายเหตุ</strong>
+        <p>hook ตอนนี้ไม่ได้ส่ง scope การแก้ scope จึงยังไม่ลดการ inject</p>
+      </div>
+      <label class="field">
+        <span class="field-label">scope ใหม่</span>
+        <input id="scope-input" class="input mono" type="text" placeholder="global หรือ project:name" autocomplete="off" list="scope-suggestions" required>
+        <datalist id="scope-suggestions"></datalist>
+        <span class="field-hint">ใช้ <span class="mono">global</span> หรือ <span class="mono">project:&lt;name&gt;</span></span>
+      </label>
+      <p id="scope-error" class="form-error" hidden></p>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-close-dialog="scope-dialog">ยกเลิก</button>
+        <button type="submit" id="scope-submit" class="btn btn-primary">บันทึก scope</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="supersede-dialog" class="modal modal-wide" aria-labelledby="supersede-dialog-title">
+    <div class="modal-body">
+      <div class="modal-header">
+        <h2 id="supersede-dialog-title" class="modal-title">เลือก record ที่มาแทนที่</h2>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-dialog="supersede-dialog" aria-label="ปิด">ปิด</button>
+      </div>
+      <p id="supersede-dialog-record" class="modal-sub mono"></p>
+      <label class="field">
+        <span class="field-label">ค้นหา record ที่ active</span>
+        <input id="supersede-search" class="input" type="text" placeholder="พิมพ์คำค้นหรือ id…" autocomplete="off">
+      </label>
+      <div id="supersede-results" class="picker-results" role="listbox" aria-label="รายการ record ที่เลือกได้"></div>
+      <p id="supersede-error" class="form-error" hidden></p>
+      <div class="modal-footer">
+        <button type="button" class="btn" data-close-dialog="supersede-dialog">ยกเลิก</button>
+        <button type="button" id="supersede-submit" class="btn btn-primary" disabled>ยืนยัน Supersede</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="js/main.js"></script>
+</body>
 </html>
