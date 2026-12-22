@@ -179,7 +179,12 @@ async function searchSupersedeCandidates(queryText) {
 const isTypingTarget = (t) => Boolean(t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable));
 
 function wireEvents() {
-  window.addEventListener("hashchange", () => { if (elGate.hidden && !window.location.hash.startsWith("#code=")) mountRoute(); });
+  window.addEventListener("hashchange", () => {
+    // A fresh link pasted into this tab only changes the fragment, which does
+    // not reload the page; the code is exchanged at startup, so reload.
+    if (window.location.hash.startsWith("#code=")) { window.location.reload(); return; }
+    if (elGate.hidden) mountRoute();
+  });
   elSearchForm.addEventListener("submit", (e) => { e.preventDefault(); window.location.hash = `#/browse${buildQuery({ q: elSearchInput.value.trim() })}`; });
   document.addEventListener("keydown", (e) => {
     if (!elGate.hidden || elScopeDialog.open || elSupersedeDialog.open) return;

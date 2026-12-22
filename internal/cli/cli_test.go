@@ -49,8 +49,8 @@ func TestManifestCounts(t *testing.T) {
 	if len(manifest) != CommandCount {
 		t.Fatalf("Manifest() = %d commands, want CommandCount %d", len(manifest), CommandCount)
 	}
-	if CommandCount != LegacyCommandCount+11 {
-		t.Fatalf("CommandCount = %d, want 21 legacy + init + doctor + embed + links + graph + outcome + ext + maintain + export + key + upgrade", CommandCount)
+	if CommandCount != LegacyCommandCount+12 {
+		t.Fatalf("CommandCount = %d, want 21 legacy + init + doctor + embed + links + graph + outcome + ext + maintain + export + key + upgrade + ui", CommandCount)
 	}
 	legacy := 0
 	for _, entry := range manifest {
@@ -63,7 +63,7 @@ func TestManifestCounts(t *testing.T) {
 			t.Errorf("legacy command #%d = %q, want %q (registry order is frozen)", legacy-1, entry.Name, name)
 		}
 	}
-	for _, extra := range []string{"init", "doctor", "embed", "links", "graph", "outcome", "ext", "maintain", "export", "key", "upgrade"} {
+	for _, extra := range []string{"init", "doctor", "embed", "links", "graph", "outcome", "ext", "maintain", "export", "key", "upgrade", "ui"} {
 		entry, ok := manifestEntry(extra)
 		if !ok {
 			t.Fatalf("manifest is missing %q", extra)
@@ -158,7 +158,7 @@ func TestHelpListsAllCommands(t *testing.T) {
 			t.Errorf("root help does not mention %q", name)
 		}
 	}
-	if !strings.Contains(out, "{context,search,list,show,links,graph,add,touch,cite,review,supersede,verify,reindex,archive,promote,compact,render,sync,import,export,hook,stats,eval,mcp,init,doctor,embed,outcome,ext,maintain,key,upgrade}") {
+	if !strings.Contains(out, "{context,search,list,show,links,graph,add,touch,cite,review,supersede,verify,reindex,archive,promote,compact,render,sync,import,export,hook,stats,eval,mcp,init,doctor,embed,outcome,ext,maintain,key,upgrade,ui}") {
 		t.Errorf("usage line does not list the full surface:\n%s", out)
 	}
 }
@@ -169,7 +169,7 @@ func allNames() []string {
 	names = append(names, "links", "graph")
 	names = append(names, legacyNames[4:17]...)
 	names = append(names, "export")
-	return append(append(names, legacyNames[17:]...), "init", "doctor", "embed", "outcome", "ext", "maintain", "key", "upgrade")
+	return append(append(names, legacyNames[17:]...), "init", "doctor", "embed", "outcome", "ext", "maintain", "key", "upgrade", "ui")
 }
 
 // TestUnknownCommand: argparse parity — usage errors go to stderr, exit 2, and

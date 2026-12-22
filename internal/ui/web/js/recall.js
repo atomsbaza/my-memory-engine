@@ -189,14 +189,14 @@ export function createRecallView(ctx) {
         h("span", { className: "muted", text: "โหมดอ่านอย่างเดียว ไม่บันทึก log และไม่แก้ last_used" })
       ),
       h("form", { className: "card recall-form-grid", onSubmit: (e) => { e.preventDefault(); runRecall(promptInput.value, scopeInput.value); } },
-        h("label", { className: "field", for: "recall-prompt" }, h("span", { className: "field-label", text: "Prompt (จำกัด 400 ตัวอักษรตาม hook)" }), promptInput),
+        h("label", { className: "field", for: "recall-prompt" }, h("span", { className: "field-label", text: "Prompt (ใช้ 1,000 ตัวอักษรแรกเหมือน hook)" }), promptInput),
         h("label", { className: "field", for: "recall-scope" }, h("span", { className: "field-label", text: "Scope" }), scopeInput),
         h("button", { type: "submit", className: "btn btn-primary", disabled: state.running, text: state.running ? "กำลังรัน…" : "รัน Recall" })
       ),
       renderResult(),
       h("section", { className: "inbox-detail" },
         h("h2", { className: "page-title", text: "Sessions ล่าสุด (รายการที่ถูกเลือก)" }),
-        h("p", { className: "muted", text: "แสดง record ที่ถูกเลือกในรอบนั้นเท่านั้น — ไม่ยืนยันว่าอยู่ใน character budget ครบทุกตัว" }),
+        h("p", { className: "muted", text: "log เก็บ prompt แค่ 120 ตัวอักษรแรก Replay จึงอาจได้ผลต่างจากครั้งจริง · แสดง record ที่ถูกเลือกในรอบนั้นเท่านั้น — ไม่ยืนยันว่าอยู่ใน character budget ครบทุกตัว" }),
         renderSessions()
       )
     ));

@@ -4,6 +4,23 @@ All notable changes to `my-memory-engine` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`mem ui`** (33rd CLI command): a local web inspector and curator on `127.0.0.1`. Inbox of records worth reviewing, Browse, record detail with git history, keep / cite / archive / supersede / change scope with undo, and a Recall Inspector that runs the hook's own selection. The link carries a single-use 60-second code (press Enter for a new one); private records stay hidden until revealed and quarantined ones are never shown. No new module dependency.
+- Recall log statistics, review flags and score parts behind the UI.
+
+### Changed
+
+- The `user-prompt` hook's selection is now one function shared with the Recall Inspector; the hook behaves as before.
+- `mem init` ignores `ops/recall-log.jsonl`, which holds prompt excerpts.
+
+### Fixed
+
+- Concurrent writes: touch and supersede re-read records under the store lock, so they no longer revert a newer change. Restart long-running agents and MCP servers after upgrading.
+- The `user-prompt` hook no longer crashes when the embedding model does not match the index; it recalls without the dense stream.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added

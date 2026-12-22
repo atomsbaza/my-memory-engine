@@ -67,3 +67,21 @@ Every written record carries `content_sha256` over its normalized body (NFC, LF,
 - `mem key init|status` — generates a `0600` X25519 AGE keypair (`.memory/age.key`) and checks `MEM_AGE_RECIPIENT`/`MEM_AGE_KEY_FILE` decryption health (also probed by `mem doctor`).
 - `mem upgrade [--check] [--version vX.Y.Z] [--dir DIR]` — checks GitHub Releases and atomically replaces `mem`/`mem-install` after SHA-256 verification against `checksums.txt`.
 - `mem-install --schedule --yes` / `--git-hooks --yes` — installs daily `mem maintain` + bundle backup schedules (launchd / systemd user timer / Windows Task Scheduler) and `pre-commit`/`pre-push` verification hooks into `--mem-home`.
+
+## Local web UI (`mem ui`)
+
+```sh
+mem ui [--port N] [--no-open] [--name LABEL]
+```
+
+The command prints a link, tries to open it in a browser (`open` on macOS, `wslview` then `xdg-open` on Linux, `rundll32` on Windows) and runs until Ctrl-C. Failing to open a browser is not an error: open the printed link yourself.
+
+- The link holds a **single-use code valid for 60 seconds**. If it expired or was already used, press **Enter** in the terminal for a fresh link, which replaces the previous one. Open it in a new tab or in the same one.
+- The server binds `127.0.0.1` only. Every API call needs the token the code was exchanged for; it lives in the tab's `sessionStorage` and dies with the server.
+- Records with `sensitivity: private` or an AGE body show no title or text until you reveal them. Revealing an encrypted body needs `MEM_AGE_KEY` or `MEM_AGE_KEY_FILE` in the environment of `mem ui`. Quarantined records are never shown.
+- The Recall Inspector runs the same selection as the `user-prompt` hook and writes nothing. It reads the first 1,000 characters of the prompt, like the hook. Replaying a session uses the 120-character excerpt the log keeps, so the result can differ, and it uses embeddings only when `base_url` is a loopback address (otherwise it reports `dense: skipped_remote`, so its picks can differ from the hook's).
+- Actions make local commits; nothing is pushed. Undo covers the last 20 actions of the running server. Run `mem sync` to publish.
+
+**WSL2.** Run `mem ui` inside WSL and open the printed link in the Windows browser (`wslview`, from `wslu`, does this automatically). If the page does not load, WSL2 localhost forwarding is probably off: check that `%UserProfile%\.wslconfig` does not set `localhostForwarding=false` under `[wsl2]` (or use `networkingMode=mirrored`), then run `wsl --shutdown` and start again. Check also that no VPN or firewall blocks loopback forwarding. Do not work around it by exposing the port on another address.
+
+**After upgrading `mem`,** restart long-running agents and their `mem mcp` servers. A process still running an old binary touches records with the old, non-locking code and can overwrite a change made in the UI.

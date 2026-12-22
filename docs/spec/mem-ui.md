@@ -163,7 +163,7 @@ JSON. `internal/ui/testdata/contract.json` holds one example per endpoint; it is
 - Status: `ahead` is null without an upstream; `dirty` is a count of changed paths. `handled` counts successful actions minus undos in this server run.
 - Action: `leaves_inbox` tells the client whether the item is gone. `keep` and `cite` always clear it; `scope` does not.
 - Undo keeps the last 20 actions of this run, newest first.
-- Recall shares the hook's selection code, extracted from `hookEngine.Recall`, including its 400-character prompt cap and two-content-token minimum (`too_short: true`). It writes nothing: no touch, log row, runtime-log line or index creation. Scope defaults to empty, like the hook.
+- Recall shares the hook's selection code, extracted from `hookEngine.Recall`, including its 1,000-character cap on harness prompts and two-content-token minimum (`too_short: true`). It writes nothing: no touch, log row, runtime-log line or index creation. Scope defaults to empty, like the hook.
   - `others` holds up to 10 records from a second selection with a near-zero threshold, minus the picks; `cut_reason` is `below_threshold` or `over_limit`. Layers are cut by fused rank, so an `over_limit` record can outscore a pick, and the UI says so.
   - `rendered` is `full`, `partial` or `none` against the real character budget; `rendered_text` is the exact block, with private text withheld.
 - Log data is labelled "ถูกเลือก" (selected), not "received": a selected record can be cut by the character budget.
