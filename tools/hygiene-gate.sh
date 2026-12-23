@@ -27,7 +27,7 @@
 #                 every other placement of the identifier
 #
 # Exit: 0 clean (no hits outside the exception), 1 hits found, 2 usage,
-#       3 self-test case mismatched its expected verdict.
+#       3 self-test case mismatched its expected verdict, or no temp directory.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -96,7 +96,11 @@ PY
 }
 
 if [ "$self_test" = 1 ]; then
-  tmp="$(mktemp -d -t hygiene-gate)"
+  # A full template with X's works with both BSD and GNU mktemp.
+  if ! tmp="$(mktemp -d "${TMPDIR:-/tmp}/hygiene-gate.XXXXXX")" || [ -z "$tmp" ]; then
+    echo "hygiene-gate: self-test: cannot create a temporary directory" >&2
+    exit 3
+  fi
   trap 'rm -rf "$tmp"' EXIT
   failures=0
   cases=0

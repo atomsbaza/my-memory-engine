@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -92,6 +93,10 @@ func TestGitHooksInstallBackupAndProbe(t *testing.T) {
 
 	// Execute installed pre-commit and verify it calls `mem --home <memHome> verify`.
 	cmd := exec.Command(preCommitPath)
+	if runtime.GOOS == "windows" {
+		// Windows cannot exec an extensionless script; git runs hooks through sh.
+		cmd = exec.Command("sh", preCommitPath)
+	}
 	if cerr := cmd.Run(); cerr != nil {
 		t.Fatalf("pre-commit execution failed: %v", cerr)
 	}
