@@ -55,7 +55,7 @@ func StaleReport(root string, days int) ([]StaleEntry, error) {
 		layerIdx[l] = i
 	}
 	unknown := len(sch.LayerOrder)
-	today := truncateToDate(timeNow())
+	now := timeNow()
 
 	entries := []StaleEntry{}
 	for _, r := range recs {
@@ -66,7 +66,7 @@ func StaleReport(root string, days int) ([]StaleEntry, error) {
 		if lastUsed == "" {
 			lastUsed = r.Created
 		}
-		d, ok := daysBetween(lastUsed, today)
+		d, ok := daysBetween(lastUsed, now)
 		if !ok || d < days {
 			continue
 		}
@@ -103,12 +103,16 @@ func StaleReport(root string, days int) ([]StaleEntry, error) {
 	return entries, nil
 }
 
-// daysBetween returns how many full days date (YYYY-MM-DD, unparsable → not
-// ok) lies before today.
-func daysBetween(date string, today time.Time) (int, bool) {
+// daysBetween returns how many calendar days date (YYYY-MM-DD, unparsable →
+// not ok) lies before the day now falls on in now's own timezone; negative for
+// a later date. Both days are counted at midnight UTC: mixing a UTC midnight
+// with a local one is a day off in one half of the world, and two local ones
+// are not 24 hours apart when the clocks change.
+func daysBetween(date string, now time.Time) (int, bool) {
 	t, err := time.Parse("2006-01-02", date)
 	if err != nil {
 		return 0, false
 	}
-	return int(today.Sub(t).Hours() / 24), true
+	y, m, d := now.Date()
+	return int(time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Sub(t) / (24 * time.Hour)), true
 }

@@ -120,16 +120,9 @@ func Expired(rec store.Record) bool {
 	if e == "" || e == "none" || e == "null" {
 		return false
 	}
-	d, err := time.Parse("2006-01-02", clipRunes(e, 10))
-	if err != nil {
-		return false // includes the defensive relative-form branch: never past
-	}
-	return d.Before(truncateToDate(timeNow()))
-}
-
-func truncateToDate(t time.Time) time.Time {
-	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+	// Unreadable values include the defensive relative-form branch: never past.
+	days, ok := daysBetween(clipRunes(e, 10), timeNow())
+	return ok && days > 0
 }
 
 // ---------------------------------------------------------------------------
@@ -185,15 +178,8 @@ var urgentTagFragments = []string{"security", "guard", "safety"}
 func RetentionScore(rec store.Record) float64 {
 	days := 0
 	if v, ok := rec.Front["last_used"]; ok {
-		if t, err := time.Parse("2006-01-02", strings.TrimSpace(scalarString(v))); err == nil {
-			now := timeNow()
-			// Civil-date difference in UTC so a DST change cannot shift the day.
-			a := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-			b := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
-			days = int(a.Sub(b) / (24 * time.Hour))
-			if days < 0 {
-				days = 0
-			}
+		if d, ok := daysBetween(strings.TrimSpace(scalarString(v)), timeNow()); ok {
+			days = max(0, d)
 		}
 	}
 	hl := halfLifeDays(rec)
@@ -401,17 +387,9 @@ func scoreTerms(rec store.Record, query, scope string, w schema.Scoring, parts *
 		parts[partInactive] = -10.0
 		s += parts[partInactive]
 	}
-	// Parse the civil date as LOCAL midnight (matching Python's
-	// date.fromisoformat, which is timezone-naive): subtracting local
-	// midnight from local midnight gives the exact calendar-day delta in
-	// every timezone. time.Parse (UTC) here made `dd` wrong for ~7h each
-	// day in UTC+7 (local-midnight minus UTC-midnight).
-	if lu, err := time.ParseInLocation("2006-01-02", strField(rec.Front, "last_used"), time.Local); err == nil {
+	if dd, ok := daysBetween(strField(rec.Front, "last_used"), timeNow()); ok {
 		hl := halfLifeDays(rec)
-		dd := int(truncateToDate(timeNow()).Sub(lu).Hours() / 24)
-		if dd < 0 {
-			dd = 0
-		}
+		dd = max(0, dd)
 		recency := 1.0
 		if !math.IsInf(hl, 1) {
 			recency = math.Pow(0.5, float64(dd)/hl)

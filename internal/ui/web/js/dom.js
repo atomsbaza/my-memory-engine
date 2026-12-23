@@ -86,10 +86,13 @@ export function fmtScore(val) {
   return Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.?0+$/, "");
 }
 
+// Calendar days between a front-matter date and today here. Both are counted
+// at midnight UTC, so neither the timezone nor a clock change moves the result.
 export function daysSince(dateStr) {
-  if (!dateStr) return null;
-  const parsed = Date.parse(dateStr);
-  return Number.isNaN(parsed) ? null : Math.floor((Date.now() - parsed) / 86400000);
+  const date = Date.parse(String(dateStr || "").slice(0, 10));
+  if (Number.isNaN(date)) return null;
+  const now = new Date();
+  return Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - date) / 86400000);
 }
 
 export function fmtDateTime(str) {
