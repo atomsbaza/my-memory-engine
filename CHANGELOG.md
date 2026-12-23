@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The `user-prompt` hook's selection is now one function shared with the Recall Inspector; apart from the private-record rule below, the hook behaves as before.
 - `mem init` ignores `ops/recall-log.jsonl`, which holds prompt excerpts.
 - **Private records are no longer injected** by the `session-start` and `user-prompt` hooks, nor written into agent files by `mem render`. This covers `sensitivity: private`, an unknown marking and an AGE body. `mem search`, `mem show`, `mem context` and the MCP tools still return them.
+- **Owner-only files.** What the engine creates in a memory home is now `0600` (directories `0700`), and rewriting a file keeps its mode instead of forcing `0644`. This also holds for agent configs edited by `mem-install`. Files that exist already, or that git creates, keep their modes: `mem doctor` notes a home other users can open and suggests `chmod 700`.
+- **Symlinks are not records.** A symlink or a pipe in a layer directory, and a layer directory that leads outside the home, is reported by `mem verify` and `mem doctor` instead of being read. A synced store can no longer pull another file of the machine into search results or prompts.
 - The `ollama` embedder accepts loopback addresses only, like `openai-local`, and neither follows redirects. A remote `base_url` that worked before now fails with an error; the hook then recalls without embeddings.
 
 ### Fixed
@@ -23,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Concurrent writes: touch and supersede re-read records under the store lock, so they no longer revert a newer change. Restart long-running agents and MCP servers after upgrading.
 - Rewriting a record (`mem cite`, `outcome`, `review`, `supersede`, `archive`, `import`) no longer splits list items that contain commas, or merges items after a lone quote. A title in square brackets stays a title.
 - Front matter that ends with a block list or an empty field is read instead of being ignored.
+- Day counts follow the local calendar in every timezone: a record no longer expires a day early west of UTC, `mem stale` and the ages in `mem ui` are no longer a day short east of it, and a clock change does not shift the recency score.
 - The `user-prompt` hook no longer crashes when the embedding model does not match the index; it recalls without the dense stream.
 
 ## [0.6.0] - 2026-12-05

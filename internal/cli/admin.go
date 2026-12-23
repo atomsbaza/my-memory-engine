@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -74,7 +75,7 @@ func cmdInit(e *Env, c command, argv []string) int {
 			kept = append(kept, dir+"/")
 			continue
 		}
-		if merr := os.MkdirAll(path, 0o755); merr != nil {
+		if merr := os.MkdirAll(path, store.DirPerm); merr != nil {
 			return e.fail(fmt.Errorf("สร้าง %s/: %w", dir, merr))
 		}
 		created = append(created, dir+"/")
@@ -286,6 +287,11 @@ func cmdDoctor(e *Env, c command, argv []string) int {
 
 	rep := &doctorReport{}
 	fmt.Fprintf(e.Stdout, "home: %s\n", root)
+	// Advice, not a problem: files that git or an older version created keep
+	// their modes, and closing the home directory covers all of them.
+	if info, perr := os.Stat(root); perr == nil && runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		fmt.Fprintf(e.Stdout, "note: ผู้ใช้อื่นในเครื่องอาจเปิด home ได้ (mode %04o) — ปิดด้วย chmod 700 %q\n", info.Mode().Perm(), root)
+	}
 
 	sch, serr := e.schemaOf(root)
 	rep.check("schema", serr == nil, describeErr(fmt.Sprintf("%d layers, %d budgets", len(sch.Layers), len(sch.Budgets)), serr))
@@ -300,7 +306,7 @@ func cmdDoctor(e *Env, c command, argv []string) int {
 			for _, b := range scanned.Broken {
 				names = append(names, b.Rel)
 			}
-			detail += " · front-matter เสีย: " + strings.Join(names, ", ")
+			detail += " · อ่านเป็น record ไม่ได้: " + strings.Join(names, ", ")
 		}
 	}
 	rep.check("files", okFiles, describeErr(detail, ferr))

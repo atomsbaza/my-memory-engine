@@ -118,7 +118,7 @@ func GenerateIdentity() (recipient string, secretKey string, err error) {
 // WriteKeyFile writes secretKey to path with 0600 permissions, refusing to
 // overwrite an existing key file.
 func WriteKeyFile(path, secretKey string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("priv: mkdir key dir: %w", err)
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)

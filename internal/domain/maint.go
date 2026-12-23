@@ -131,7 +131,7 @@ func Archive(root string, o ArchiveOptions) (ArchiveResult, error) {
 				return fmt.Errorf("domain: archive %s: %w", c.rec.ID, werr)
 			}
 			dest := uniquePath(filepath.Join(root, "_archive", c.rec.Layer, filepath.Base(c.rec.Path)))
-			if derr := os.MkdirAll(filepath.Dir(dest), 0o755); derr != nil {
+			if derr := os.MkdirAll(filepath.Dir(dest), store.DirPerm); derr != nil {
 				return fmt.Errorf("domain: archive %s: %w", c.rec.ID, derr)
 			}
 			if merr := os.Rename(c.rec.Path, dest); merr != nil {
@@ -279,7 +279,7 @@ func Promote(root string, o PromoteOptions) (PromoteResult, error) {
 
 		for _, p := range plans {
 			dest := uniquePath(filepath.Join(root, ruleDir, p.slug+".md"))
-			if derr := os.MkdirAll(filepath.Dir(dest), 0o755); derr != nil {
+			if derr := os.MkdirAll(filepath.Dir(dest), store.DirPerm); derr != nil {
 				return fmt.Errorf("domain: promote %s: %w", p.rec.ID, derr)
 			}
 			text := codec.DumpFront(p.fm) + "\n" + p.rec.Body
@@ -480,7 +480,7 @@ func Compact(root string, o CompactOptions) (CompactResult, error) {
 
 		for _, p := range plans {
 			dest := uniquePath(filepath.Join(root, knowledgeDir, p.slug+".md"))
-			if derr := os.MkdirAll(filepath.Dir(dest), 0o755); derr != nil {
+			if derr := os.MkdirAll(filepath.Dir(dest), store.DirPerm); derr != nil {
 				return fmt.Errorf("domain: compact %s: %w", p.scope, derr)
 			}
 			text := codec.DumpFront(p.fm) + "\n" + p.bullets + "\n"

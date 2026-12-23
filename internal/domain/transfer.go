@@ -607,7 +607,7 @@ func writeImportRecord(root, layerDir, layer, created, title, body string, fm co
 	if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("domain: import: unsafe target path %q", target)
 	}
-	if err := os.MkdirAll(filepath.Dir(absTarget), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(absTarget), store.DirPerm); err != nil {
 		return "", err
 	}
 	text := codec.DumpFront(fm) + "\n" + strings.TrimLeft(body, "\n")

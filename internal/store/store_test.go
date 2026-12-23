@@ -505,8 +505,8 @@ func TestAtomicWriteBasics(t *testing.T) {
 		if info.Mode().Perm()&0o200 == 0 {
 			t.Errorf("file is read-only: %v", info.Mode().Perm())
 		}
-	} else if info.Mode().Perm() != 0o644 {
-		t.Errorf("mode = %v, want 0644", info.Mode().Perm())
+	} else if info.Mode().Perm() != 0o600 {
+		t.Errorf("mode = %v, want 0600", info.Mode().Perm())
 	}
 }
 

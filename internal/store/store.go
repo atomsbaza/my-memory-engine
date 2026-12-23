@@ -240,6 +240,48 @@ type BrokenFile struct {
 	Problem string
 }
 
+// Problems of a BrokenFile that callers tell apart from a parse error.
+const (
+	ProblemNoFrontMatter = "no YAML front-matter"
+	ProblemSymlink       = "is a symlink; records are read only from regular files inside the memory home"
+	ProblemOutside       = "layer directory is outside the memory home"
+	ProblemSpecialFile   = "is not a regular file"
+)
+
+// entryProblem says why a directory entry must not be opened as a record, or
+// "". A symlink in a synced store could name any file on this machine, and
+// opening a pipe would block. Irregular files stay allowed: Windows reports
+// cloud-synced files that way.
+func entryProblem(mode fs.FileMode) string {
+	switch {
+	case mode&fs.ModeSymlink != 0:
+		return ProblemSymlink
+	case mode&(fs.ModeNamedPipe|fs.ModeSocket|fs.ModeDevice) != 0:
+		return ProblemSpecialFile
+	}
+	return ""
+}
+
+// layerDirProblem says why a layer directory must not be scanned, or "". home
+// is the symlink-resolved memory home. An absent directory is no problem.
+func layerDirProblem(home, dir string) string {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return "" // absent, or the scan reports it
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return ProblemSymlink
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return err.Error()
+	}
+	if inside, err := filepath.Rel(home, real); err != nil || !filepath.IsLocal(inside) {
+		return ProblemOutside
+	}
+	return ""
+}
+
 // ScanReport is the full result of a scan: valid records plus every broken
 // file that was refused.
 type ScanReport struct {
@@ -253,7 +295,8 @@ type ScanReport struct {
 //     they are append-only logs, not front-matter records;
 //   - any path component starting with "_" (dirs and files) is skipped.
 //
-// Files that look like records but have broken front-matter are not returned
+// Files that look like records but have broken front-matter, and symlinks
+// (which could point outside the home), are not returned
 // and not silently ignored — use ScanWithReport to see them.
 func Scan(root string) ([]Record, error) {
 	rep, err := ScanWithReport(root)
@@ -268,6 +311,10 @@ func ScanWithReport(root string) (ScanReport, error) {
 		return ScanReport{}, fmt.Errorf("store: scan %s: %w", root, err)
 	}
 	rep := ScanReport{}
+	home, err := filepath.EvalSymlinks(root)
+	if err != nil && !os.IsNotExist(err) { // a missing home has no records
+		return ScanReport{}, fmt.Errorf("store: scan %s: %w", root, err)
+	}
 	// layerPos is the taxonomy declaration order — the order Python scan walks
 	// layers, and therefore the order records are handed to every consumer.
 	layerOrder := sch.LayerOrder
@@ -286,6 +333,10 @@ func ScanWithReport(root string) (ScanReport, error) {
 			continue // ops/ log — not a record directory
 		}
 		dir := filepath.Join(root, sch.Layers[layer].Dir)
+		if problem := layerDirProblem(home, dir); problem != "" {
+			rep.Broken = append(rep.Broken, BrokenFile{Path: dir, Rel: filepath.ToSlash(sch.Layers[layer].Dir), Problem: problem})
+			continue
+		}
 		err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				if p == dir && os.IsNotExist(err) {
@@ -312,13 +363,17 @@ func ScanWithReport(root string) (ScanReport, error) {
 				return rerr
 			}
 			rootRel = filepath.ToSlash(rootRel)
+			if problem := entryProblem(d.Type()); problem != "" {
+				rep.Broken = append(rep.Broken, BrokenFile{Path: p, Rel: rootRel, Problem: problem})
+				return nil
+			}
 			rec, rerr := ReadRecord(p)
 			if rerr != nil {
 				rep.Broken = append(rep.Broken, BrokenFile{Path: p, Rel: rootRel, Problem: rerr.Error()})
 				return nil
 			}
 			if len(rec.Front) == 0 {
-				rep.Broken = append(rep.Broken, BrokenFile{Path: p, Rel: rootRel, Problem: "no YAML front-matter"})
+				rep.Broken = append(rep.Broken, BrokenFile{Path: p, Rel: rootRel, Problem: ProblemNoFrontMatter})
 				return nil
 			}
 			rec.Rel = rootRel

@@ -677,13 +677,21 @@ func TestWritesNeverFollowSymlinksOutOfTheHome(t *testing.T) {
 		if err := os.Symlink(target, path); err != nil {
 			t.Fatal(err)
 		}
+		before, err := os.ReadFile(target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The scan does not read through the link, so there is no such record.
 		for _, op := range curateOps {
-			if _, err := op.run(root); !errors.Is(err, ErrInvalid) {
-				t.Errorf("%s: err = %v, want ErrInvalid", op.action, err)
+			if _, err := op.run(root); !errors.Is(err, ErrNotFound) {
+				t.Errorf("%s: err = %v, want ErrNotFound", op.action, err)
 			}
 		}
 		if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
 			t.Errorf("the link was replaced")
+		}
+		if after, err := os.ReadFile(target); err != nil || string(after) != string(before) {
+			t.Errorf("the file outside the home changed (%v)", err)
 		}
 	})
 }
