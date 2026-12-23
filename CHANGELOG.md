@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `mem init` ignores `ops/recall-log.jsonl`, which holds prompt excerpts.
 - **Private records are no longer injected** by the `session-start` and `user-prompt` hooks, nor written into agent files by `mem render`. This covers `sensitivity: private`, an unknown marking and an AGE body. `mem search`, `mem show`, `mem context` and the MCP tools still return them.
 - **Owner-only files.** What the engine creates in a memory home is now `0600` (directories `0700`), and rewriting a file keeps its mode instead of forcing `0644`. This also holds for agent configs edited by `mem-install`. Files that exist already, or that git creates, keep their modes: `mem doctor` notes a home other users can open and suggests `chmod 700`.
-- **Symlinks are not records.** A symlink or a pipe in a layer directory, and a layer directory that leads outside the home, is reported by `mem verify` and `mem doctor` instead of being read. A synced store can no longer pull another file of the machine into search results or prompts.
+- **Symlinks are not records.** A symlink or a pipe in a layer directory, and a layer directory that leads outside the home, is reported by `mem verify` and `mem doctor` instead of being read. `mem promote --scan` skips a linked `ops/failures` and says so. A synced store can no longer pull another file of the machine into search results or prompts.
 - The `ollama` embedder accepts loopback addresses only, like `openai-local`, and neither follows redirects. A remote `base_url` that worked before now fails with an error; the hook then recalls without embeddings.
 
 ### Fixed

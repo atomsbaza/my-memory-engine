@@ -262,9 +262,9 @@ func entryProblem(mode fs.FileMode) string {
 	return ""
 }
 
-// layerDirProblem says why a layer directory must not be scanned, or "". home
-// is the symlink-resolved memory home. An absent directory is no problem.
-func layerDirProblem(home, dir string) string {
+// DirProblem says why a directory of the memory home must not be read, or "".
+// home is the symlink-resolved memory home. An absent directory is no problem.
+func DirProblem(home, dir string) string {
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return "" // absent, or the scan reports it
@@ -333,7 +333,7 @@ func ScanWithReport(root string) (ScanReport, error) {
 			continue // ops/ log — not a record directory
 		}
 		dir := filepath.Join(root, sch.Layers[layer].Dir)
-		if problem := layerDirProblem(home, dir); problem != "" {
+		if problem := DirProblem(home, dir); problem != "" {
 			rep.Broken = append(rep.Broken, BrokenFile{Path: dir, Rel: filepath.ToSlash(sch.Layers[layer].Dir), Problem: problem})
 			continue
 		}
@@ -350,8 +350,18 @@ func ScanWithReport(root string) (ScanReport, error) {
 				}
 				return nil
 			}
-			if strings.HasPrefix(d.Name(), "_") || !strings.HasSuffix(d.Name(), ".md") {
+			if strings.HasPrefix(d.Name(), "_") {
 				return nil
+			}
+			if !strings.HasSuffix(d.Name(), ".md") {
+				// WalkDir does not follow links, so a linked directory
+				// would be left out without a word.
+				if d.Type()&fs.ModeSymlink == 0 {
+					return nil
+				}
+				if info, serr := os.Stat(p); serr != nil || !info.IsDir() {
+					return nil
+				}
 			}
 			// Rel is the store's canonical slash-separated key (verify,
 			// sync and writers compare against taxonomy dirs like

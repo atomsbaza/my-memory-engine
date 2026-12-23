@@ -108,3 +108,63 @@ func TestDoctorNotesOpenHome(t *testing.T) {
 		}
 	}
 }
+
+func TestImportCreatesOwnerOnlyLayerDir(t *testing.T) {
+	home := fixtureHome(t)
+	if err := os.RemoveAll(filepath.Join(home, "lessons")); err != nil {
+		t.Fatal(err)
+	}
+	src := t.TempDir()
+	writeFile(t, src, "note.md", "zebrafish pangolin note\n")
+	code, out, stderr := runHome(t, home, "", "import", "dir", "--path", src, "--apply")
+	mustCode(t, ExitOK, code, out, stderr, "import")
+	info, err := os.Stat(filepath.Join(home, "lessons"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o700 {
+		t.Errorf("lessons mode = %04o, want 0700", got)
+	}
+}
+
+// The failure lines behind the cross references must come from inside the home.
+func TestPromoteScanFailuresStayInHome(t *testing.T) {
+	const marked = "`lesson.bbbb0001`  alpha bravo charlie  ·  failures=1"
+	for _, linked := range []string{"", "ops/failures", "ops"} {
+		t.Run("linked="+linked, func(t *testing.T) {
+			home := fixtureHome(t)
+			root := home
+			if linked != "" {
+				// Everything behind the link is in a temp dir, so the report
+				// written through a linked ops stays there too.
+				root = t.TempDir()
+			}
+			writeFile(t, root, "ops/failures/alpha.md", "alpha bravo repeat\n")
+			if linked != "" {
+				link := filepath.Join(home, filepath.FromSlash(linked))
+				if err := os.RemoveAll(link); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join(root, filepath.FromSlash(linked)), link); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			code, out, stderr := runHome(t, home, "", "promote", "--scan")
+			mustCode(t, ExitOK, code, out, stderr, "promote --scan")
+			data, err := os.ReadFile(filepath.Join(home, "ops", "promotions-candidates.md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := strings.Contains(string(data), marked), linked == ""; got != want {
+				t.Errorf("cross reference = %v, want %v:\n%s", got, want, data)
+			}
+			if got, want := strings.Contains(stderr, "ops/failures"), linked != ""; got != want {
+				t.Errorf("refusal on stderr = %v, want %v: %q", got, want, stderr)
+			}
+		})
+	}
+}

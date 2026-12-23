@@ -111,6 +111,41 @@ func TestScanRefusesLayerDirsOutsideHome(t *testing.T) {
 	})
 }
 
+func TestScanReportsLinkedSubdirs(t *testing.T) {
+	root := copyFixtureHome(t)
+	before, _ := scanProblems(t, root)
+
+	outside := t.TempDir()
+	for _, name := range []string{"o.md", "o.txt"} {
+		if err := os.WriteFile(filepath.Join(outside, name), []byte(outsideRecord), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for rel, target := range map[string]string{
+		"lessons/sub":      outside,
+		"lessons/_sub":     outside,
+		"lessons/notes":    filepath.Join(outside, "o.txt"),
+		"lessons/dangling": filepath.Join(outside, "missing"),
+	} {
+		if err := os.Symlink(target, filepath.Join(root, rel)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	after, problems := scanProblems(t, root)
+	if after != before {
+		t.Errorf("records = %d, want the %d regular ones", after, before)
+	}
+	if problems["lessons/sub"] != ProblemSymlink {
+		t.Errorf("problem of lessons/sub = %q, want %q", problems["lessons/sub"], ProblemSymlink)
+	}
+	for _, rel := range []string{"lessons/_sub", "lessons/notes", "lessons/dangling"} {
+		if problem, ok := problems[rel]; ok {
+			t.Errorf("%s reported as %q, want it ignored", rel, problem)
+		}
+	}
+}
+
 // retargetLessons points the lesson layer of the fixture taxonomy at dir.
 func retargetLessons(t *testing.T, root, dir string) {
 	t.Helper()

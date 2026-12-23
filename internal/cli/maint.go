@@ -125,7 +125,17 @@ func promotionScan(e *Env, notify bool) int {
 	// cross-reference; unreadable files are skipped, never fatal.
 	var failToks []map[string]bool
 	fdir := filepath.Join(root, "ops", "failures")
-	entries, derr := os.ReadDir(fdir)
+	home, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return e.fail(fmt.Errorf("domain: promote --scan: %w", err))
+	}
+	var entries []os.DirEntry
+	var derr error
+	if problem := store.DirProblem(home, fdir); problem != "" {
+		fmt.Fprintf(e.Stderr, "promote --scan: ข้าม %s (ไม่นับ cross-ref): %s\n", relPath(root, fdir), problem)
+	} else {
+		entries, derr = os.ReadDir(fdir)
+	}
 	if derr == nil {
 		for _, en := range entries { // ReadDir returns sorted names = glob order
 			if en.IsDir() || en.Type()&os.ModeSymlink != 0 || !strings.HasSuffix(en.Name(), ".md") {
