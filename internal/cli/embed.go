@@ -274,11 +274,9 @@ func (e *Env) embedSet(c command, argv []string) int {
 	var block *embed.Config
 	if mode != embed.ModeOff {
 		b := embed.Config{Provider: mode, Model: *model, BaseURL: *baseURL}.WithDefaults()
-		if mode == embed.ModeOpenAILocal {
-			if verr := embed.ValidateLoopbackURL(b.BaseURL); verr != nil {
-				fmt.Fprintf(e.Stderr, "mem: %s\n", verr)
-				return ExitGuard
-			}
+		if verr := embed.ValidateLoopbackURL(b.BaseURL); verr != nil {
+			fmt.Fprintf(e.Stderr, "mem: %s\n", verr)
+			return ExitGuard
 		}
 		block = &b
 	}
