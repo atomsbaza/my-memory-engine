@@ -6,45 +6,49 @@
 package domain
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/atomsbaza/my-memory-engine/internal/codec"
 	"github.com/atomsbaza/my-memory-engine/internal/store"
 )
 
-// Supersede marks oldID as superseded and points newID's supersedes field
-// at it (Python cmd_supersede: new.supersedes = old.id, old.status =
-// "superseded"; the explicit cmd path does not set superseded_by — only
-// add's supersede path does). Both ids must exist exactly.
+// Supersede marks oldID as superseded by newID (status, superseded_by and,
+// when unset, valid_to) and points newID's supersedes field at it unless that
+// field already names another record. Both ids must exist exactly. The records
+// are read under the lock, so a concurrent write is never reverted.
 func Supersede(root, oldID, newID string) error {
-	recs, err := store.Scan(root)
-	if err != nil {
-		return fmt.Errorf("domain: supersede: %w", err)
-	}
-	byID := make(map[string]store.Record, len(recs))
-	for _, r := range recs {
-		byID[r.ID] = r
-	}
-	old, okOld := byID[oldID]
-	new, okNew := byID[newID]
-	missing := "new"
-	if !okOld {
-		missing = "old"
-	}
-	if !okOld || !okNew {
-		return errf(1, "ไม่พบ %s record", missing)
-	}
 	return store.WithLock(root, func() error {
-		newFM := cloneFront(new.Front)
-		newFM["supersedes"] = old.ID
-		if rerr := rewriteRecord(new.Path, new.Body, newFM); rerr != nil {
-			return fmt.Errorf("domain: supersede: rewrite %s: %w", new.ID, rerr)
+		recs, err := store.Scan(root)
+		if err != nil {
+			return fmt.Errorf("domain: supersede: %w", err)
+		}
+		byID := make(map[string]store.Record, len(recs))
+		for _, r := range recs {
+			byID[r.ID] = r
+		}
+		old, okOld := byID[oldID]
+		new, okNew := byID[newID]
+		missing := "new"
+		if !okOld {
+			missing = "old"
+		}
+		if !okOld || !okNew {
+			return errf(1, "ไม่พบ %s record", missing)
+		}
+		if frontEmpty(new.Front, "supersedes") {
+			newFM := cloneFront(new.Front)
+			newFM["supersedes"] = old.ID
+			if rerr := rewriteRecord(new.Path, new.Body, newFM); rerr != nil {
+				return fmt.Errorf("domain: supersede: rewrite %s: %w", new.ID, rerr)
+			}
 		}
 		oldFM := cloneFront(old.Front)
-		oldFM["status"] = "superseded"
-		if strField(oldFM, "valid_to") == "" {
-			oldFM["valid_to"] = today()
+		for k, v := range supersededFields(old.Front, new.ID) {
+			oldFM[k] = v
 		}
 		if rerr := rewriteRecord(old.Path, old.Body, oldFM); rerr != nil {
 			return fmt.Errorf("domain: supersede: rewrite %s: %w", old.ID, rerr)
@@ -54,6 +58,30 @@ func Supersede(root, oldID, newID string) error {
 		}
 		return nil
 	})
+}
+
+// supersededFields returns the front-matter updates that mark a record as
+// replaced by newID. An existing valid_to is kept.
+func supersededFields(old codec.Frontmatter, newID string) codec.Frontmatter {
+	set := codec.Frontmatter{"status": "superseded", "superseded_by": newID}
+	if frontEmpty(old, "valid_to") {
+		set["valid_to"] = today()
+	}
+	return set
+}
+
+// frontEmpty reports whether key is absent or blank ("key:" parses as an empty
+// list).
+func frontEmpty(fm codec.Frontmatter, key string) bool {
+	switch v := fm[key].(type) {
+	case nil:
+		return true
+	case string:
+		return v == ""
+	case []string:
+		return len(v) == 0
+	}
+	return false
 }
 
 // Cite records one real use of the record matching id (exact id or unique
@@ -212,25 +240,73 @@ func Review(root, id string, evidence []string) error {
 	})
 }
 
+// touchLockWait bounds how long a Touch waits for the store lock. Touching is
+// a side effect of a read, so it gives up rather than delay the user's prompt.
+const touchLockWait = 100 * time.Millisecond
+
 // Touch bumps last_used to today for every record whose last_used differs
 // (the cmd_context rotation side effect and cmd_touch over a record set).
 // It returns how many records were rewritten. Like the baseline it is a pure
 // front-matter write: the derived index is not rebuilt here, so a touch never
 // changes which retrieval ranks exist.
+//
+// recs may be stale. Each file is read again under the store lock and only its
+// last_used changes; a file that is gone or now holds another record is
+// skipped. When the lock stays held the whole touch is skipped with one
+// runtime-log line, and that is not an error.
 func Touch(root string, recs []store.Record) (int, error) {
-	n := 0
+	var due []store.Record
 	for _, r := range recs {
-		if strField(r.Front, "last_used") == today() {
-			continue
+		if strField(r.Front, "last_used") != today() {
+			due = append(due, r)
 		}
-		m := cloneFront(r.Front)
-		m["last_used"] = today()
-		if rerr := rewriteRecord(r.Path, r.Body, m); rerr != nil {
-			return n, fmt.Errorf("domain: touch %s: %w", r.ID, rerr)
-		}
-		n++
 	}
-	return n, nil
+	if len(due) == 0 {
+		return 0, nil
+	}
+	n := 0
+	locked, err := store.TryWithLock(root, touchLockWait, func() error {
+		for _, r := range due {
+			touched, terr := touchFile(r.Path, r.ID)
+			if terr != nil {
+				return fmt.Errorf("domain: touch %s: %w", r.ID, terr)
+			}
+			if touched {
+				n++
+			}
+		}
+		return nil
+	})
+	if err == nil && !locked {
+		// A failure to log is dropped: nothing was lost but a last_used date.
+		_ = store.LogRuntime(root, fmt.Sprintf("%s\ttouch-skipped\t%d records\tstore lock held for %s",
+			timeNow().Format(time.RFC3339), len(due), touchLockWait))
+	}
+	return n, err
+}
+
+// touchFile sets last_used to today in the file at path if it still holds
+// record id. The caller owns the lock.
+func touchFile(path, id string) (bool, error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	fm, _, err := codec.ParseFront(string(raw))
+	if err != nil {
+		return false, err
+	}
+	if len(fm) == 0 || strField(fm, "id") != id || strField(fm, "last_used") == today() {
+		return false, nil
+	}
+	next, err := editFront(raw, codec.Frontmatter{"last_used": today()})
+	if err != nil {
+		return false, err
+	}
+	return true, store.AtomicWrite(path, next)
 }
 
 // evidenceStrings views a front-matter evidence entry as a clean string

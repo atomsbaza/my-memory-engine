@@ -30,6 +30,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/atomsbaza/my-memory-engine/internal/store"
 )
 
 // DefaultRetries is the Python baseline's push attempt budget.
@@ -105,7 +107,7 @@ func (e *ConflictError) Error() string {
 
 func (e *ConflictError) Unwrap() error { return e.Err }
 
-// IsRepo reports whether root is a git work tree. A missing git binary is an
+// IsRepo reports whether root is the top of a git work tree. A missing git binary is an
 // error (it is an installation fault), a plain non-repo directory is not.
 func IsRepo(root string, o Options) (bool, error) {
 	out, err := o.git(root, "rev-parse", "--is-inside-work-tree")
@@ -122,7 +124,15 @@ func IsRepo(root string, o Options) (bool, error) {
 		}
 		return false, nil
 	}
-	return strings.TrimSpace(out) == "true", nil
+	return strings.TrimSpace(out) == "true" && ownsRepo(root), nil
+}
+
+// ownsRepo reports whether root is the top of its own repository, the same
+// rule the store commits by. A home that merely sits inside another repository
+// has none: committing there would sweep up files that are not memory.
+func ownsRepo(root string) bool {
+	_, err := os.Stat(filepath.Join(root, ".git"))
+	return err == nil
 }
 
 // Upstream returns the configured upstream ref of HEAD ("origin/main") and
@@ -163,8 +173,16 @@ func Dirty(root string, o Options) ([]string, error) {
 }
 
 // CommitAll stages every change and commits it when there is anything to
-// commit. It returns the number of staged paths (0 = nothing to do).
+// commit. It returns the number of staged paths (0 = nothing to do). While a
+// rebase or merge is in progress it refuses with store.ErrGitBusy and stages
+// nothing: "add -A" would mark the conflicts resolved, markers included.
 func CommitAll(root, message string, o Options) (int, error) {
+	if err := store.CheckGitBusy(root); err != nil {
+		return 0, fmt.Errorf("commit: %w", err)
+	}
+	if !ownsRepo(root) {
+		return 0, errors.New("commit: memory home ไม่มี git repo ของตัวเอง — ไม่ commit ลง repo ที่ครอบอยู่")
+	}
 	if _, err := o.git(root, "add", "-A"); err != nil {
 		return 0, err
 	}

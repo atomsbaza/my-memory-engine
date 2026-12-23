@@ -24,6 +24,10 @@ var sessionKeys = []string{"session_id", "sessionId"}
 // wrapperKeys are the objects harnesses wrap the payload in.
 var wrapperKeys = []string{"extra", "payload", "event", "data", "input"}
 
+// PromptCap is how much of a harness prompt, in runes, selection reads. Raw text
+// and JSON strings, which no supported harness sends, stop at 400.
+const PromptCap = 1000
+
 // ExtractPrompt returns the user's request from a harness payload. A payload
 // that is not JSON is taken as the raw request (truncated), matching the
 // Python hook_payload_query fallback.
@@ -42,7 +46,7 @@ func ExtractPrompt(raw, harness string) string {
 	case map[string]any:
 		keys := mergeKeys(adapterKeys(harness, func(h Harness) []string { return h.PromptKeys }), promptKeys)
 		if s := firstString(v, keys); s != "" {
-			return truncateRunes(s, 1000)
+			return truncateRunes(s, PromptCap)
 		}
 		for _, wrapper := range wrapperKeys {
 			inner, ok := v[wrapper].(map[string]any)
@@ -50,7 +54,7 @@ func ExtractPrompt(raw, harness string) string {
 				continue
 			}
 			if s := firstString(inner, keys); s != "" {
-				return truncateRunes(s, 1000)
+				return truncateRunes(s, PromptCap)
 			}
 		}
 	}

@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/atomsbaza/my-memory-engine/internal/domain"
+	"github.com/atomsbaza/my-memory-engine/internal/embed"
 	"github.com/atomsbaza/my-memory-engine/internal/hook"
 	"github.com/atomsbaza/my-memory-engine/internal/store"
 	"github.com/atomsbaza/my-memory-engine/internal/sync"
@@ -137,59 +138,12 @@ func (h hookEngine) Recall(call hook.Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	recs, err := e.scan(root)
+	run, err := e.selectRecall(root, call.Query, call.Scope, func(line string) { appendRuntimeLog(root, line) }, nil)
 	if err != nil {
 		return "", err
 	}
-	sch, err := e.schemaOf(root)
-	if err != nil {
-		return "", err
-	}
-	// Dense seam (semantic mode): nil when off. A mismatch/transport failure
-	// must not break the user's turn (REQ-HOOK-02) — wiring failures are
-	// logged and the recall proceeds dense-less; a runtime embed failure
-	// (ollama dying mid-session) degrades the same way, observable in the
-	// runtime log, while search/eval keep failing loudly.
-	dense, denseCloser, derr := e.denseSeam(root, sch.Embedding.WithDefaults())
-	if derr != nil {
-		appendRuntimeLog(root, "hook dense seam: "+firstLine(derr.Error()))
-		dense = nil
-	} else if dense != nil {
-		inner := dense
-		dense = func(query string, limit int) ([]string, error) {
-			ids, err := inner(query, limit)
-			if err != nil {
-				appendRuntimeLog(root, "hook dense search: "+firstLine(err.Error()))
-				return nil, nil // fail-open: no dense stream for this recall
-			}
-			return ids, nil
-		}
-	}
-	defer denseCloser()
-	fts, loadEdges, closer, err := e.ftsSeam(root, false)
-	if err != nil {
-		return "", err
-	}
-	defer closer()
-	scoring := sch.Scoring
-	threshold := scoring.ThresholdHook
-	if threshold == 0 {
-		threshold = domain.DefaultScoring.ThresholdHook
-	}
-	picked, err := domain.PickForQuery(recs, domain.RetrievalOptions{
-		Query:     call.Query,
-		Scope:     call.Scope,
-		Threshold: threshold,
-		Limit:     5,
-		Scoring:   &scoring,
-		FTS:       fts,
-		Dense:     dense,
-		LoadEdges: loadEdges,
-		Indexed:   fts != nil,
-	})
-	if err != nil {
-		return "", err
-	}
+	defer run.close()
+	picked := run.picked
 	if len(picked) == 0 {
 		return "", nil
 	}
@@ -223,6 +177,85 @@ func (h hookEngine) Recall(call hook.Call) (string, error) {
 		}
 	}
 	return body, nil
+}
+
+// recallRun is one user-prompt selection.
+type recallRun struct {
+	records []store.Record
+	options domain.RetrievalOptions // exactly what picked was selected with
+	picked  []domain.ScoredRecord
+	close   func() // releases the index; never nil on success
+}
+
+// selectRecall is the selection behind the user-prompt hook and the UI's
+// Recall Inspector, so the two cannot drift. It only reads; a dense-stream
+// failure goes to logf and the selection proceeds without it. denseAllowed,
+// when set, can veto the embedding stream before anything is sent to it.
+func (e *Env) selectRecall(root, query, scope string, logf func(string), denseAllowed func(embed.Config) bool) (run recallRun, err error) {
+	recs, err := e.scan(root)
+	if err != nil {
+		return recallRun{}, err
+	}
+	sch, err := e.schemaOf(root)
+	if err != nil {
+		return recallRun{}, err
+	}
+	// Dense seam (semantic mode): nil when off. A mismatch/transport failure
+	// must not break the user's turn (REQ-HOOK-02) — wiring failures are
+	// logged and the recall proceeds dense-less; a runtime embed failure
+	// (ollama dying mid-session) degrades the same way, observable in the
+	// runtime log, while search/eval keep failing loudly.
+	var dense func(string, int) ([]string, error)
+	denseCloser := func() {}
+	if cfg := sch.Embedding.WithDefaults(); denseAllowed == nil || denseAllowed(cfg) {
+		seam, closeSeam, derr := e.denseSeam(root, cfg)
+		if derr != nil {
+			logf("hook dense seam: " + firstLine(derr.Error()))
+		} else {
+			denseCloser = closeSeam
+			if seam != nil {
+				dense = func(query string, limit int) ([]string, error) {
+					ids, err := seam(query, limit)
+					if err != nil {
+						logf("hook dense search: " + firstLine(err.Error()))
+						return nil, nil // fail-open: no dense stream for this recall
+					}
+					return ids, nil
+				}
+			}
+		}
+	}
+	fts, loadEdges, closer, err := e.ftsSeam(root, false)
+	if err != nil {
+		denseCloser()
+		return recallRun{}, err
+	}
+	release := func() {
+		closer()
+		denseCloser()
+	}
+	scoring := sch.Scoring
+	threshold := scoring.ThresholdHook
+	if threshold == 0 {
+		threshold = domain.DefaultScoring.ThresholdHook
+	}
+	options := domain.RetrievalOptions{
+		Query:     query,
+		Scope:     scope,
+		Threshold: threshold,
+		Limit:     5,
+		Scoring:   &scoring,
+		FTS:       fts,
+		Dense:     dense,
+		LoadEdges: loadEdges,
+		Indexed:   fts != nil,
+	}
+	picked, err := domain.PickForQuery(recs, options)
+	if err != nil {
+		release()
+		return recallRun{}, err
+	}
+	return recallRun{records: recs, options: options, picked: picked, close: release}, nil
 }
 
 // Stop reindexes and commits locally — never pushes (TB-7).

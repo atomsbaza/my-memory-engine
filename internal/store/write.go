@@ -355,6 +355,28 @@ func WithLock(root string, fn func() error) error {
 	return fn()
 }
 
+// lockPollInterval is how often TryWithLock retries a held lock.
+const lockPollInterval = 5 * time.Millisecond
+
+// TryWithLock is WithLock with a bounded wait, for optional writes that must
+// not stall their caller. locked is false when the lock was still held after
+// wait; fn did not run then. The WithLock rule about WriteRecord applies.
+func TryWithLock(root string, wait time.Duration, fn func() error) (locked bool, err error) {
+	for deadline := time.Now().Add(wait); ; time.Sleep(lockPollInterval) {
+		unlock, ok, err := tryLockRoot(root)
+		if err != nil {
+			return false, err
+		}
+		if ok {
+			defer unlock()
+			return true, fn()
+		}
+		if !time.Now().Before(deadline) {
+			return false, nil
+		}
+	}
+}
+
 // runtimeLogName is the observable partial-failure log under the root's
 // .memory/ directory (one line per failed commit).
 const runtimeLogName = ".memory/runtime.log"

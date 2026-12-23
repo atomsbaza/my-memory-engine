@@ -1,6 +1,6 @@
 # mem command surface
 
-32 commands: 21 legacy Python families + `init` + `doctor` + `embed` + `links` + `graph` + `outcome` + `ext` + `maintain` + `export` + `key` + `upgrade`.
+33 commands: 21 legacy Python families + `init` + `doctor` + `embed` + `links` + `graph` + `outcome` + `ext` + `maintain` + `export` + `key` + `upgrade` + `ui`.
 
 Generated from `cli.Manifest()` — edit internal/cli/cli.go, not this file.
 
@@ -38,5 +38,6 @@ Generated from `cli.Manifest()` — edit internal/cli/cli.go, not this file.
 | `maintain` | `[--dry-run] [--json]` | รัน sleep-time consolidation pipeline (verify + compact + archive + promote-scan + auto-link + reindex) | engine |
 | `key` | `init [--out FILE] | status [--json]` | จัดการ AGE keypair สำหรับ record ที่ sensitivity=private | engine |
 | `upgrade` | `[--check] [--version vX.Y.Z] [--dir DIR]` | ตรวจและอัปเดต binary mem/mem-install จาก GitHub Releases (ตรวจ SHA-256) | engine |
+| `ui` | `[--port N] [--no-open] [--name LABEL]` | เปิดหน้าเว็บบนเครื่อง (127.0.0.1) สำหรับตรวจ recall และคัด record | engine |
 
 Exit codes: `0` success · `1` failed check/generic failure · `2` unsafe input or usage error · `3` conflict (dedup block, supersede misuse, sync rebase conflict).

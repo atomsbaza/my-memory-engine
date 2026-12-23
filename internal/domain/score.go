@@ -4,6 +4,7 @@
 package domain
 
 import (
+	"maps"
 	"math"
 	"regexp"
 	"strconv"
@@ -156,7 +157,7 @@ func halfLifeDays(rec store.Record) float64 {
 			}
 			return math.Max(0.1, num*halfLifeMult[unit])
 		}
-		if f, err := strconv.ParseFloat(s, 64); err == nil {
+		if f, err := strconv.ParseFloat(s, 64); err == nil && !math.IsNaN(f) {
 			return math.Max(0.1, f)
 		}
 	}
@@ -238,23 +239,25 @@ func scalarString(v any) string {
 // ---------------------------------------------------------------------------
 
 // confValue mirrors Python float(meta.get("confidence", 0.8)) with the
-// except-fallback 0.8 for unparsable values.
+// except-fallback 0.8 for unparsable values. A value outside [0,1], "inf" and
+// "nan" included, is no confidence either: files are not validated on read, and
+// one such record would outrank everything.
 func confValue(fm codec.Frontmatter) float64 {
-	v, ok := fm["confidence"]
-	if !ok || v == nil {
-		return 0.8
-	}
-	switch x := v.(type) {
+	f := 0.8
+	switch x := fm["confidence"].(type) {
 	case float64:
-		return x
+		f = x
 	case int:
-		return float64(x)
+		f = float64(x)
 	case string:
-		if f, err := strconv.ParseFloat(strings.TrimSpace(x), 64); err == nil {
-			return f
+		if v, err := strconv.ParseFloat(strings.TrimSpace(x), 64); err == nil {
+			f = v
 		}
 	}
-	return 0.8
+	if !(f >= 0 && f <= 1) {
+		return 0.8
+	}
+	return f
 }
 
 // recText reconstructs the record's full file text (front-matter + body)
@@ -274,40 +277,129 @@ func countIntersection(a, b map[string]bool) int {
 	return n
 }
 
+// reviewedAtKey marks when a person last confirmed a record. It is curation
+// metadata, so scoring never reads it.
+const reviewedAtKey = "reviewed_at"
+
+// scoreText is recText without reviewed_at: the substring bonus would
+// otherwise raise a confirmed record for any query containing "review".
+// rec.Front is shared with the caller, so the key is dropped from a copy.
+func scoreText(rec store.Record) string {
+	if _, ok := rec.Front[reviewedAtKey]; ok {
+		front := maps.Clone(rec.Front)
+		delete(front, reviewedAtKey)
+		rec.Front = front
+	}
+	return recText(rec)
+}
+
+// ScorePart is one named term of a record's score.
+type ScorePart struct {
+	Name  string
+	Value float64
+}
+
+// Score terms, in the order they are added.
+const (
+	partLayer = iota
+	partTitle
+	partTags
+	partBody
+	partSubstring
+	partConfidence
+	partScope
+	partUsedToday
+	partExpired
+	partInactive
+	partRecency
+	partUses
+	numScoreParts
+)
+
+var scorePartNames = [numScoreParts]string{
+	"layer", "title", "tags", "body", "substring", "confidence",
+	"scope", "used_today", "expired", "inactive", "recency", "uses",
+}
+
+// ScoreParts explains Score: every term in a fixed order, zero terms
+// included. The values summed in that order, times rec.Decay, equal
+// Score(rec, query, scope, w) exactly.
+func ScoreParts(rec store.Record, query, scope string, w schema.Scoring) []ScorePart {
+	var values [numScoreParts]float64
+	scoreTerms(rec, query, scope, w, &values)
+	out := make([]ScorePart, numScoreParts)
+	for i, v := range values {
+		out[i] = ScorePart{Name: scorePartNames[i], Value: v}
+	}
+	return out
+}
+
 // Score rates one record against a query and scope, mirroring Python
 // score(): layer base weight, token overlaps (title ×4, tags ×3, body ×1,
 // whole-text substring +1.5 per >2-rune query token), confidence term,
 // scope match +3, used-today +0.2, expired −5, inactive −10, half-life
 // recency term and capped uses term, all multiplied by decay.
 func Score(rec store.Record, query, scope string, w schema.Scoring) float64 {
+	var values [numScoreParts]float64 // stays on the stack
+	return scoreTerms(rec, query, scope, w, &values) * rec.Decay
+}
+
+// realised returns the part to record for a step that moved the running sum
+// from prev to next. That is term itself, except where the compiler fused the
+// weight multiplication into the addition and next is 1 ulp away from
+// prev+term; the parts must still add up to the score.
+func realised(prev, next, term float64) float64 {
+	if prev+term == next {
+		return term
+	}
+	return next - prev
+}
+
+// scoreTerms is the single implementation behind Score and ScoreParts: it
+// returns the undecayed score and stores each term in parts.
+func scoreTerms(rec store.Record, query, scope string, w schema.Scoring, parts *[numScoreParts]float64) float64 {
 	s := LayerWeight(rec.Layer)
+	parts[partLayer] = s
 	qTokens := Tokens(query)
 	if len(qTokens) > 0 {
 		titleT := Tokens(strField(rec.Front, "title"))
 		bodyT := Tokens(rec.Body)
 		tagT := Tokens(strings.Join(rec.Tags, " "))
-		s += 4.0*float64(countIntersection(qTokens, titleT)) +
-			3.0*float64(countIntersection(qTokens, tagT)) +
-			1.0*float64(countIntersection(qTokens, bodyT))
-		low := strings.ToLower(recText(rec))
+		// Layer weights and these terms are small multiples of 0.5, so adding
+		// them one by one is exact.
+		parts[partTitle] = 4.0 * float64(countIntersection(qTokens, titleT))
+		parts[partTags] = 3.0 * float64(countIntersection(qTokens, tagT))
+		parts[partBody] = 1.0 * float64(countIntersection(qTokens, bodyT))
+		s += parts[partTitle] + parts[partTags] + parts[partBody]
+		low := strings.ToLower(scoreText(rec))
 		for q := range qTokens {
 			if rlen(q) > 2 && strings.Contains(low, q) {
 				s += 1.5
+				parts[partSubstring] += 1.5
 			}
 		}
 	}
-	s += w.WConf * confValue(rec.Front)
+	// The weighted terms stay written as s + weight*value, which the compiler
+	// may fuse, so scores are bit-identical to those before the parts existed.
+	conf := confValue(rec.Front)
+	next := s + w.WConf*conf
+	parts[partConfidence] = realised(s, next, float64(w.WConf*conf))
+	s = next
 	if scope != "" && rec.Scope == scope {
-		s += 3.0
+		parts[partScope] = 3.0
+		s += parts[partScope]
 	}
 	if strField(rec.Front, "last_used") == today() {
-		s += 0.2
+		parts[partUsedToday] = 0.2
+		s += parts[partUsedToday]
 	}
 	if Expired(rec) {
-		s -= 5.0
+		parts[partExpired] = -5.0
+		s += parts[partExpired]
 	}
 	if rec.Status != "active" {
-		s -= 10.0
+		parts[partInactive] = -10.0
+		s += parts[partInactive]
 	}
 	// Parse the civil date as LOCAL midnight (matching Python's
 	// date.fromisoformat, which is timezone-naive): subtracting local
@@ -324,9 +416,11 @@ func Score(rec store.Record, query, scope string, w schema.Scoring) float64 {
 		if !math.IsInf(hl, 1) {
 			recency = math.Pow(0.5, float64(dd)/hl)
 		}
-		s += w.WRecency * recency
+		next = s + w.WRecency*recency
+		parts[partRecency] = realised(s, next, float64(w.WRecency*recency))
+		s = next
 	}
-	s += math.Min(w.WUses*math.Log2(1+float64(rec.Uses)), 2.5)
-	s *= rec.Decay
+	parts[partUses] = math.Min(w.WUses*math.Log2(1+float64(rec.Uses)), 2.5)
+	s += parts[partUses]
 	return s
 }

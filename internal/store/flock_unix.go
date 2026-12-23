@@ -3,6 +3,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,6 +16,20 @@ import (
 // network coordination — sync is a later phase). Blocking is bounded by the
 // kernel: a crashed holder releases the lock when its fd dies.
 func lockRoot(root string) (func(), error) {
+	return flockRoot(root, syscall.LOCK_EX)
+}
+
+// tryLockRoot is lockRoot without the wait: ok is false when another holder
+// has the lock.
+func tryLockRoot(root string) (unlock func(), ok bool, err error) {
+	unlock, err = flockRoot(root, syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return nil, false, nil
+	}
+	return unlock, err == nil, err
+}
+
+func flockRoot(root string, how int) (func(), error) {
 	dir := filepath.Join(root, ".memory")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("store: lock %s: %w", dir, err)
@@ -23,7 +38,7 @@ func lockRoot(root string) (func(), error) {
 	if err != nil {
 		return nil, fmt.Errorf("store: open %s/.lock: %w", dir, err)
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := syscall.Flock(int(f.Fd()), how); err != nil {
 		f.Close()
 		return nil, fmt.Errorf("store: flock %s/.lock: %w", dir, err)
 	}

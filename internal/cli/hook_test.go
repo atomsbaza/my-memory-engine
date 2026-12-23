@@ -254,6 +254,28 @@ func TestHookFailOpen(t *testing.T) {
 	}
 }
 
+// TestHookStopRefusesDuringMerge: conflict markers are not committed, and the
+// refusal is reported without failing the turn.
+func TestHookStopRefusesDuringMerge(t *testing.T) {
+	home := fixtureHome(t)
+	head := git(t, home, "rev-parse", "HEAD")
+	writeFile(t, home, ".git/MERGE_HEAD", head)
+	writeFile(t, home, "lessons/conflicted.md", "<<<<<<< HEAD\none\n=======\ntwo\n>>>>>>> side\n")
+
+	code, out, stderr := runHome(t, home, "", "hook", "--event", "stop", "--agent", "claude")
+	mustCode(t, ExitOK, code, out, stderr, "hook stop during a merge")
+	if got := git(t, home, "rev-parse", "HEAD"); got != head {
+		t.Fatalf("stop hook committed during a merge: %s", git(t, home, "log", "--stat", "-1"))
+	}
+	if out != "" || !strings.Contains(stderr, "fail-open") {
+		t.Fatalf("stdout=%q stderr=%q, want the fail-open note on stderr only", out, stderr)
+	}
+	data, err := os.ReadFile(filepath.Join(home, ".memory", "runtime.log"))
+	if err != nil || !strings.Contains(string(data), "hook stop fail-open") {
+		t.Fatalf("runtime log = %q (%v), want the fail-open line", data, err)
+	}
+}
+
 func TestHookUsageErrors(t *testing.T) {
 	for _, argv := range [][]string{
 		{"hook"},

@@ -1,0 +1,465 @@
+{
+  "POST /api/session": {
+    "token": "example-token"
+  },
+  "GET /api/status": {
+    "store": {
+      "name": "ส่วนตัว",
+      "git": true,
+      "has_remote": true,
+      "ahead": 3,
+      "dirty": 12,
+      "git_busy": false
+    },
+    "version": "0.0.0-example",
+    "counts": {
+      "records": 412,
+      "inbox": 2
+    },
+    "handled": 1,
+    "can_undo": true,
+    "scope_effective": false,
+    "log_ignored": true,
+    "malformed_log_lines": 0
+  },
+  "GET /api/inbox": {
+    "items": [
+      {
+        "id": "handoff.1b2c3d4e",
+        "title": "ย้าย auth middleware ค้างที่ขั้น test",
+        "layer": "handoff",
+        "scope": "project:demo-shop",
+        "status": "active",
+        "sensitivity": "internal",
+        "source": "agent:gemini",
+        "created": "2026-09-14",
+        "last_used": "2026-12-20",
+        "expires": "2026-11-30",
+        "reviewed_at": "",
+        "confidence": 1.0,
+        "uses": 0,
+        "tags": [
+          "auth"
+        ],
+        "injections": 0,
+        "share": 0.0,
+        "last_injected": "",
+        "private": false,
+        "reasons": [
+          "expired"
+        ],
+        "recommended": [
+          "archive"
+        ]
+      },
+      {
+        "id": "lesson.0a1b2c3d",
+        "title": "รัน test ทั้ง suite ก่อน commit ทุกครั้ง",
+        "layer": "lesson",
+        "scope": "global",
+        "status": "active",
+        "sensitivity": "internal",
+        "source": "agent:claude",
+        "created": "2026-09-14",
+        "last_used": "2026-12-20",
+        "expires": "",
+        "reviewed_at": "",
+        "confidence": 1.0,
+        "uses": 3,
+        "tags": [
+          "testing"
+        ],
+        "injections": 1284,
+        "share": 0.474,
+        "last_injected": "2026-12-20T09:14:02+07:00",
+        "private": false,
+        "reasons": [
+          "over_injected"
+        ],
+        "recommended": [
+          "supersede",
+          "archive"
+        ]
+      }
+    ],
+    "total": 2,
+    "by_reason": {
+      "expired": 1,
+      "over_injected": 1,
+      "never_injected": 0,
+      "no_evidence": 8
+    },
+    "recalls": 2710,
+    "window_days": 30
+  },
+  "GET /api/records": {
+    "items": [
+      {
+        "id": "lesson.0a1b2c3d",
+        "title": "รัน test ทั้ง suite ก่อน commit ทุกครั้ง",
+        "layer": "lesson",
+        "scope": "global",
+        "status": "active",
+        "sensitivity": "internal",
+        "source": "agent:claude",
+        "created": "2026-09-14",
+        "last_used": "2026-12-20",
+        "expires": "",
+        "reviewed_at": "",
+        "confidence": 1.0,
+        "uses": 3,
+        "tags": [
+          "testing"
+        ],
+        "injections": 1284,
+        "share": 0.474,
+        "last_injected": "2026-12-20T09:14:02+07:00",
+        "private": false
+      },
+      {
+        "id": "handoff.1b2c3d4e",
+        "title": "ย้าย auth middleware ค้างที่ขั้น test",
+        "layer": "handoff",
+        "scope": "project:demo-shop",
+        "status": "active",
+        "sensitivity": "internal",
+        "source": "agent:gemini",
+        "created": "2026-09-14",
+        "last_used": "2026-12-20",
+        "expires": "2026-11-30",
+        "reviewed_at": "",
+        "confidence": 1.0,
+        "uses": 0,
+        "tags": [
+          "auth"
+        ],
+        "injections": 0,
+        "share": 0.0,
+        "last_injected": "",
+        "private": false
+      },
+      {
+        "id": "knowledge.2c3d4e5f",
+        "title": "",
+        "layer": "knowledge",
+        "scope": "global",
+        "status": "active",
+        "sensitivity": "private",
+        "source": "agent:claude",
+        "created": "2026-09-14",
+        "last_used": "2026-12-20",
+        "expires": "",
+        "reviewed_at": "",
+        "confidence": 1.0,
+        "uses": 0,
+        "tags": [
+          "testing"
+        ],
+        "injections": 0,
+        "share": 0.0,
+        "last_injected": "",
+        "private": true
+      }
+    ],
+    "total": 3,
+    "facets": {
+      "layer": {
+        "lesson": 1,
+        "handoff": 1,
+        "knowledge": 1
+      },
+      "scope": {
+        "global": 2,
+        "project:demo-shop": 1
+      },
+      "source": {
+        "agent:claude": 2,
+        "agent:gemini": 1
+      },
+      "status": {
+        "active": 3
+      }
+    }
+  },
+  "GET /api/records/{id}": {
+    "id": "lesson.0a1b2c3d",
+    "title": "รัน test ทั้ง suite ก่อน commit ทุกครั้ง",
+    "layer": "lesson",
+    "scope": "global",
+    "status": "active",
+    "sensitivity": "internal",
+    "source": "agent:claude",
+    "created": "2026-09-14",
+    "last_used": "2026-12-20",
+    "expires": "",
+    "reviewed_at": "",
+    "confidence": 1.0,
+    "uses": 3,
+    "tags": [
+      "testing"
+    ],
+    "injections": 1284,
+    "share": 0.474,
+    "last_injected": "2026-12-20T09:14:02+07:00",
+    "private": false,
+    "body": "**Rule.** ก่อน commit ให้รัน test ทั้ง suite และแนบ exit code\n\n**NOT.** อย่ารันเฉพาะไฟล์ที่แก้ แล้วสรุปว่าผ่าน\n\n**Evidence.** CI ของ demo-shop แดง 2 ครั้ง\n",
+    "body_hidden": false,
+    "revealable": false,
+    "front": {
+      "evidence": [
+        "session s-0914"
+      ],
+      "supersedes": "lesson.3d4e5f60"
+    },
+    "reasons": [
+      "over_injected"
+    ],
+    "supersedes": [
+      {
+        "id": "lesson.3d4e5f60",
+        "title": "รัน test ก่อน commit",
+        "status": "superseded"
+      }
+    ],
+    "superseded_by": null,
+    "by_agent": {
+      "claude": 702,
+      "gemini": 388,
+      "grok-build": 194
+    },
+    "recalls": 2710,
+    "window_days": 30
+  },
+  "GET /api/records/{id}/history": {
+    "commits": [
+      {
+        "sha": "c93e5aa",
+        "date": "2026-10-30",
+        "subject": "cite(global): lesson.0a1b2c3d"
+      }
+    ]
+  },
+  "POST /api/records/{id}/reveal": {
+    "title": "บันทึกส่วนตัว (sample)",
+    "body": "ตัวอย่างเนื้อหา\n",
+    "front": {}
+  },
+  "POST /api/records/{id}/action": {
+    "change": {
+      "id": "handoff.1b2c3d4e",
+      "action": "archive",
+      "committed": true,
+      "reason": ""
+    },
+    "handled": 2,
+    "can_undo": true,
+    "leaves_inbox": true
+  },
+  "POST /api/undo": {
+    "undone": {
+      "id": "handoff.1b2c3d4e",
+      "action": "archive",
+      "committed": true,
+      "reason": ""
+    },
+    "handled": 1,
+    "can_undo": false
+  },
+  "POST /api/recall": {
+    "too_short": false,
+    "dense": "off",
+    "indexed": true,
+    "threshold": 6.0,
+    "limit": 5,
+    "budget_chars": 1400,
+    "used_chars": 212,
+    "rendered_text": "- **Rule.** ก่อน commit ให้รัน test ทั้ง suite  [id: lesson.0a1b2c3d]",
+    "picked": [
+      {
+        "id": "lesson.0a1b2c3d",
+        "title": "รัน test ทั้ง suite ก่อน commit ทุกครั้ง",
+        "layer": "lesson",
+        "scope": "global",
+        "status": "active",
+        "sensitivity": "internal",
+        "source": "agent:claude",
+        "created": "2026-09-14",
+        "last_used": "2026-12-20",
+        "expires": "",
+        "reviewed_at": "",
+        "confidence": 1.0,
+        "uses": 3,
+        "tags": [
+          "testing"
+        ],
+        "injections": 1284,
+        "share": 0.474,
+        "last_injected": "2026-12-20T09:14:02+07:00",
+        "private": false,
+        "score": 12.1,
+        "parts": [
+          {
+            "name": "layer",
+            "value": 3.0
+          },
+          {
+            "name": "title",
+            "value": 4.0
+          },
+          {
+            "name": "tags",
+            "value": 0.0
+          },
+          {
+            "name": "body",
+            "value": 1.0
+          },
+          {
+            "name": "substring",
+            "value": 1.5
+          },
+          {
+            "name": "confidence",
+            "value": 1.0
+          },
+          {
+            "name": "scope",
+            "value": 0.0
+          },
+          {
+            "name": "used_today",
+            "value": 0.2
+          },
+          {
+            "name": "expired",
+            "value": 0.0
+          },
+          {
+            "name": "inactive",
+            "value": 0.0
+          },
+          {
+            "name": "recency",
+            "value": 0.8
+          },
+          {
+            "name": "uses",
+            "value": 0.6
+          }
+        ],
+        "decay": 1.0,
+        "rendered": "full",
+        "cut_reason": ""
+      }
+    ],
+    "others": [
+      {
+        "id": "handoff.1b2c3d4e",
+        "title": "ย้าย auth middleware ค้างที่ขั้น test",
+        "layer": "handoff",
+        "scope": "project:demo-shop",
+        "status": "active",
+        "sensitivity": "internal",
+        "source": "agent:gemini",
+        "created": "2026-09-14",
+        "last_used": "2026-12-20",
+        "expires": "2026-11-30",
+        "reviewed_at": "",
+        "confidence": 1.0,
+        "uses": 0,
+        "tags": [
+          "auth"
+        ],
+        "injections": 0,
+        "share": 0.0,
+        "last_injected": "",
+        "private": false,
+        "score": 6.0,
+        "parts": [
+          {
+            "name": "layer",
+            "value": 3.0
+          },
+          {
+            "name": "title",
+            "value": 0.0
+          },
+          {
+            "name": "tags",
+            "value": 0.0
+          },
+          {
+            "name": "body",
+            "value": 1.0
+          },
+          {
+            "name": "substring",
+            "value": 0.0
+          },
+          {
+            "name": "confidence",
+            "value": 1.0
+          },
+          {
+            "name": "scope",
+            "value": 0.0
+          },
+          {
+            "name": "used_today",
+            "value": 0.2
+          },
+          {
+            "name": "expired",
+            "value": 0.0
+          },
+          {
+            "name": "inactive",
+            "value": 0.0
+          },
+          {
+            "name": "recency",
+            "value": 0.8
+          },
+          {
+            "name": "uses",
+            "value": 0.0
+          }
+        ],
+        "decay": 1.0,
+        "rendered": "none",
+        "cut_reason": "below_threshold"
+      }
+    ]
+  },
+  "GET /api/sessions": {
+    "items": [
+      {
+        "time": "2026-12-21T10:02:11+07:00",
+        "event": "user-prompt",
+        "agent": "claude",
+        "scope": "",
+        "prompt": "อัปเดต README แล้ว commit ให้หน่อย",
+        "records": [
+          {
+            "id": "lesson.0a1b2c3d",
+            "title": "รัน test ทั้ง suite ก่อน commit ทุกครั้ง",
+            "score": 12.1,
+            "exists": true
+          },
+          {
+            "id": "lesson.4e5f6071",
+            "title": "",
+            "score": 6.4,
+            "exists": false
+          }
+        ]
+      }
+    ]
+  },
+  "error": {
+    "error": {
+      "code": "not_found",
+      "message": "ไม่พบ record"
+    }
+  }
+}

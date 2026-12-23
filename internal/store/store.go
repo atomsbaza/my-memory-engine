@@ -11,6 +11,7 @@ package store
 import (
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -141,7 +142,7 @@ func decayField(fm codec.Frontmatter) float64 {
 	}
 	s, _ := v.(string)
 	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	if err != nil {
+	if err != nil || math.IsNaN(f) {
 		return 1.0
 	}
 	return min(1.0, max(0.0, f))

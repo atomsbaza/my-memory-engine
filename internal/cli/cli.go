@@ -1,5 +1,5 @@
 // Package cli implements the mem command surface (design §6 "cli" row):
-// the 21 subcommands of the Python baseline plus 11 engine-only commands (32 total),
+// the 21 subcommands of the Python baseline plus 12 engine-only commands (33 total),
 // their flags and their exit-code contract.
 //
 // Exit-code contract (Python baseline mem; design §7 write path):
@@ -46,13 +46,14 @@ const (
 	// LegacyCommandCount is the Python baseline's add_parser count.
 	LegacyCommandCount = 21
 	// CommandCount is the full surface: 21 legacy families + init + doctor
-	// + embed + links + graph + outcome + ext + maintain + export + key + upgrade.
-	CommandCount = LegacyCommandCount + 11
+	// + embed + links + graph + outcome + ext + maintain + export + key + upgrade
+	// + ui.
+	CommandCount = LegacyCommandCount + 12
 )
 
 // usage is the top-level usage line; mirrors Python mem's argparse banner with
 // the engine-only commands appended.
-const usage = "usage: mem [-h] [--home HOME] {context,search,list,show,links,graph,add,touch,cite,review,supersede,verify,reindex,archive,promote,compact,render,sync,import,export,hook,stats,eval,mcp,init,doctor,embed,outcome,ext,maintain,key,upgrade} ..."
+const usage = "usage: mem [-h] [--home HOME] {context,search,list,show,links,graph,add,touch,cite,review,supersede,verify,reindex,archive,promote,compact,render,sync,import,export,hook,stats,eval,mcp,init,doctor,embed,outcome,ext,maintain,key,upgrade,ui} ..."
 
 // banner is the one-line description printed under usage.
 const banner = "portable agent memory (markdown + git)"
@@ -84,8 +85,8 @@ type Env struct {
 	Stderr io.Writer
 }
 
-// commands is the 32-command registry: the 21 legacy families in Python mem's
-// order, plus the eleven engine-only commands.
+// commands is the 33-command registry: the 21 legacy families in Python mem's
+// order, plus the twelve engine-only commands.
 var commands = []command{
 	{Entry: Entry{Name: "context", Args: "[--project P] [--scope S] [--query Q] [--budget N] [--pack default|knapsack] [--as-of YYYY-MM-DD] [--with-external] [--no-touch] [--quiet]", Help: "ดึงความจำที่เกี่ยวข้องกับงาน", Legacy: true}, run: cmdContext},
 	{Entry: Entry{Name: "search", Args: "<query> [--scope S] [--layer L]... [--limit N] [--as-of YYYY-MM-DD] [--all] [--scores]", Help: "ค้น record", Legacy: true}, run: cmdSearch},
@@ -119,6 +120,7 @@ var commands = []command{
 	{Entry: Entry{Name: "maintain", Args: "[--dry-run] [--json]", Help: "รัน sleep-time consolidation pipeline (verify + compact + archive + promote-scan + auto-link + reindex)"}, run: cmdMaintain},
 	{Entry: Entry{Name: "key", Args: "init [--out FILE] | status [--json]", Help: "จัดการ AGE keypair สำหรับ record ที่ sensitivity=private"}, run: cmdKey},
 	{Entry: Entry{Name: "upgrade", Args: "[--check] [--version vX.Y.Z] [--dir DIR]", Help: "ตรวจและอัปเดต binary mem/mem-install จาก GitHub Releases (ตรวจ SHA-256)"}, run: cmdUpgrade},
+	{Entry: Entry{Name: "ui", Args: "[--port N] [--no-open] [--name LABEL]", Help: "เปิดหน้าเว็บบนเครื่อง (127.0.0.1) สำหรับตรวจ recall และคัด record"}, run: cmdUI},
 }
 
 // Manifest returns the command surface in registry order. Exported for the

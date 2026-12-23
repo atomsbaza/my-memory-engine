@@ -49,6 +49,7 @@ mem-install --schedule --yes --git-hooks --yes
 | **Lifecycle governance** | `archive`, `promote`, `compact`, `maintain`, `supersede`, `cite`, `outcome` (SIM predicted vs observed). |
 | **Write guards** | Secret scan, absolute-path refusal, PII regex, prompt-injection warnings, near-duplicate block/warn, atomicity limits, and idempotent `content_sha256` ingest. |
 | **Hooks & MCP** | `session-start` / `user-prompt` / `stop` hooks + stdio MCP server (`13` frozen tools + `6` additive tools: `memory_outcome`, `memory_links`, `memory_supersede`, `memory_review`, `memory_maintain`, `memory_ext_search` + read-only Resources + `memory_bootstrap` prompt). |
+| **Local web UI** | `mem ui`: review inbox (expired / over-injected / never injected), browse, keep/cite/archive/supersede/re-scope with undo, and a Recall Inspector showing what the prompt hook picks and why. Loopback only, one-time link, private records hidden until revealed. |
 | **Sync & Eval** | Opt-in `mem sync` via git CLI, plus `mem eval` golden corpus gate (`recall@5`, `MRR`, abstention, `kind:"update"`, `kind:"temporal"`). |
 
 ## Build
@@ -73,6 +74,7 @@ mem context --as-of 2026-11-15                 # point-in-time context snapshot
 mem search "fts5 ranking" --limit 5
 mem search "auth flow" --as-of 2026-11-15
 mem links lesson.1a2b0001                      # supersede, evidence, related, body refs
+mem ui                                         # local web inspector/curator (127.0.0.1 only)
 mem graph                                      # offline HTML viewer (./mem-graph.html)
 mem trace "security guard"                     # RRF breakdown + layer allocation
 mem add --layer lesson --scope global --auto-link --file - --title "..." < note.md
@@ -85,11 +87,11 @@ mem upgrade --check                            # check GitHub Releases (verifies
 mem stats
 ```
 
-See [`docs/advanced-usage.md`](docs/advanced-usage.md) for MCP surfaces, SIM rules, staleness/mentions, idempotent ingest, and lifecycle details, and [`docs/cli-commands.md`](docs/cli-commands.md) for the full 32-command reference.
+See [`docs/advanced-usage.md`](docs/advanced-usage.md) for MCP surfaces, SIM rules, staleness/mentions, idempotent ingest, and lifecycle details, and [`docs/cli-commands.md`](docs/cli-commands.md) for the full 33-command reference.
 
 ## Architecture
 
-Single modular-monolith binary; CLI, MCP, and hook entrypoints all share the same `domain` layer. Markdown in the data repo is canonical; `.memory/` (SQLite index) is derived and rebuildable. Network access exists only in `mem sync`, `mem embed` (loopback `ollama` / `openai-local`), `mem upgrade`, and `install.sh`/`install.ps1`.
+Single modular-monolith binary; CLI, MCP, and hook entrypoints all share the same `domain` layer. Markdown in the data repo is canonical; `.memory/` (SQLite index) is derived and rebuildable. Network access exists only in `mem sync`, `mem embed` (loopback `ollama` / `openai-local`), `mem upgrade`, and `install.sh`/`install.ps1`; `mem ui` listens on `127.0.0.1` only and sends nothing off the machine.
 
 ```
 harness (claude, omp, …)
@@ -128,6 +130,6 @@ Revert anytime with `mem embed set off && mem reindex`.
 ## Docs
 
 - [`CHANGELOG.md`](CHANGELOG.md) — release notes and version history
-- [`docs/cli-commands.md`](docs/cli-commands.md) — 32-command CLI reference
+- [`docs/cli-commands.md`](docs/cli-commands.md) — 33-command CLI reference
 - [`docs/advanced-usage.md`](docs/advanced-usage.md) — MCP surfaces, SIM rules, lifecycle, and internals
 - [`docs/spec/design.md`](docs/spec/design.md) — architecture design spec
