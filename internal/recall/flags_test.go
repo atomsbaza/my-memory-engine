@@ -208,5 +208,7 @@ func TestQuarantinedRecordsAreNotNeverInjected(t *testing.T) {
 	l := &Log{First: daysAgo(90)}
 	quarantined := rec("lesson.q", created(90), func(r *store.Record) { r.Sensitivity = "quarantine" })
 	expect(t, "quarantined", reasons(t, l, quarantined))
+	private := rec("lesson.p", created(90), func(r *store.Record) { r.Sensitivity = "private" })
+	expect(t, "private", reasons(t, l, private))
 	expect(t, "internal", reasons(t, l, rec("lesson.x", created(90))), "never_injected")
 }

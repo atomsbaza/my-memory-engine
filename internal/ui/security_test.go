@@ -271,33 +271,17 @@ func TestS6HiddenTextNeverLeaves(t *testing.T) {
 			}
 		}
 
-		// The hook picks the private lesson, so the inspector lists it, but
-		// shows none of its text and no number derived from that text.
-		recall := s.call("POST", "/api/recall", `{"prompt":"zebrafish rollback pangolin checklist deploy"}`)
-		rendered := recall.json(t)
+		// The hook never injects a private record, so the inspector lists it
+		// neither as picked nor as a near miss.
+		recall := s.call("POST", "/api/recall", `{"prompt":"zebrafish rollback pangolin checklist deploy whole test suite before commit"}`)
 		assertNoSecret(t, "recall", recall)
-		var found map[string]any
-		for _, p := range rendered["picked"].([]any) {
-			if p.(map[string]any)["id"] == idHiddenPriv {
-				found = p.(map[string]any)
-			}
+		got := recall.json(t)
+		if len(got["picked"].([]any)) == 0 {
+			t.Errorf("indexed=%v: nothing was picked", indexed)
 		}
-		if found == nil {
-			t.Fatalf("indexed=%v: the hook's pick is missing: %v", indexed, rendered["picked"])
-		}
-		for _, p := range found["parts"].([]any) {
-			part := p.(map[string]any)
-			if (part["name"] == "title" || part["name"] == "body") && part["value"].(float64) != 0 {
-				t.Errorf("part %v reveals a hidden match", part)
-			}
-		}
-		if text := rendered["rendered_text"].(string); !strings.Contains(text, "[id: "+idHiddenPriv+"]") {
-			t.Errorf("rendered_text lost the record: %q", text)
-		}
-		// A near miss may not surface through hidden text either.
-		for _, p := range rendered["others"].([]any) {
-			if id := p.(map[string]any)["id"]; id == idHush {
-				t.Errorf("a record matching only in hidden text is listed: %v", p)
+		for _, p := range append(got["picked"].([]any), got["others"].([]any)...) {
+			if p.(map[string]any)["private"] == true {
+				t.Errorf("indexed=%v: a private record is listed: %v", indexed, p)
 			}
 		}
 	}

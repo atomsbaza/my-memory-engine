@@ -111,7 +111,7 @@ canonical git tree   derived index (.memory/, gitignored)
 
 ## Semantic search (optional)
 
-Embeddings are **off by default**. To enable local semantic search via Ollama (`http://127.0.0.1:11434`) or a loopback OpenAI-compatible server (`openai-local`, e.g. LM Studio / `llama-server` at `http://127.0.0.1:1234/v1`):
+Embeddings are **off by default**. To enable local semantic search via Ollama (`http://127.0.0.1:11434`) or a loopback OpenAI-compatible server (`openai-local`, e.g. LM Studio / `llama-server` at `http://127.0.0.1:1234/v1`). Any other address is refused, including one that a synced `taxonomy.json` brings in:
 
 ```sh
 ollama pull nomic-embed-text
@@ -125,7 +125,9 @@ To manage AGE encryption keys for `sensitivity: private` records:
 mem key init && mem key status
 ```
 
-Revert anytime with `mem embed set off && mem reindex`.
+Private records (marked so, or holding an AGE body) are never injected by the prompt hooks or written by `mem render`. An agent still gets them by asking: `mem search`, `mem show`, `mem context` and the MCP tools return them.
+
+Revert embeddings anytime with `mem embed set off && mem reindex`.
 
 ## Docs
 

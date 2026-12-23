@@ -31,7 +31,7 @@ const (
 	idHiddenPriv = "lesson.5ec8e700"    // private lesson
 	idQuarant    = "lesson.0badc0de"    // quarantined
 	idWeak       = "lesson.77777777"    // no_evidence only
-	idHush       = "decision.00ff00ff"  // private, too weak for the hook to pick
+	idHush       = "decision.00ff00ff"  // private, weak match
 	idNearMiss   = "decision.44444444"
 	idMissing    = "lesson.4e5f6071"
 	busyRecalls  = 60
@@ -181,7 +181,7 @@ func testRecall(home string) RecallFunc {
 			options.FTS, options.LoadEdges, options.Indexed = ix.Search, ix.Edges, true
 			closer = func() { _ = ix.Close() }
 		}
-		picked, err := domain.PickForQuery(recs, options)
+		picked, err := domain.PickForQuery(domain.WithoutPrivate(recs), options)
 		if err != nil {
 			return Selection{}, err
 		}

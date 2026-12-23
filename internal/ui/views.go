@@ -9,29 +9,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/atomsbaza/my-memory-engine/internal/priv"
+	"github.com/atomsbaza/my-memory-engine/internal/domain"
 	"github.com/atomsbaza/my-memory-engine/internal/recall"
 	"github.com/atomsbaza/my-memory-engine/internal/store"
 )
 
-// isPrivate reports a record marked private or holding an age ciphertext. Files
-// are not validated on read, so any marking other than the known open ones
-// ("Private", "[private]", …) counts as private.
-func isPrivate(r store.Record) bool {
-	if r.Sensitivity == "private" || priv.IsEncrypted(r.Body) {
-		return true
-	}
-	switch v, marked := r.Front["sensitivity"]; v {
-	case "public", "internal", "quarantine":
-		return false
-	default:
-		return marked
-	}
-}
-
 // isHidden reports a record whose text is withheld: private ones until a
 // reveal, quarantined ones for good.
-func isHidden(r store.Record) bool { return isPrivate(r) || r.Sensitivity == "quarantine" }
+func isHidden(r store.Record) bool { return domain.IsPrivate(r) || r.Sensitivity == "quarantine" }
 
 // safeFrontKeys are the front-matter fields of a hidden record that carry no
 // text from its body. Everything else, including title, evidence, problem,
@@ -88,7 +73,7 @@ func view(r store.Record, st recall.Stats) recordView {
 		Source: frontString(r, "source"), Created: r.Created, LastUsed: frontString(r, "last_used"),
 		Expires: r.Expires, ReviewedAt: frontString(r, "reviewed_at"), Confidence: confidence(r),
 		Uses: r.Uses, Tags: append([]string{}, r.Tags...), Injections: rs.Injections,
-		LastInjected: stamp(rs.LastInjected), Private: isPrivate(r),
+		LastInjected: stamp(rs.LastInjected), Private: domain.IsPrivate(r),
 	}
 	if v.Expires == "none" || v.Expires == "null" {
 		v.Expires = ""

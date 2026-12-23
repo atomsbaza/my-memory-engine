@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/atomsbaza/my-memory-engine/internal/domain"
 	"github.com/atomsbaza/my-memory-engine/internal/store"
 )
 
@@ -79,7 +80,7 @@ func Flags(recs []store.Record, l *Log, st Stats, now time.Time) []Flag {
 			!recent && (r.Layer == "lesson" || r.Layer == "decision" || r.Layer == "handoff") &&
 				hasCreated && daysBetween(created, today) >= neverInjectedMinDays &&
 				logCovers && !injected[r.ID] &&
-				r.Sensitivity != "quarantine", // recall never selects a quarantined record
+				r.Sensitivity != "quarantine" && !domain.IsPrivate(r), // the hooks never select these
 			!recent && lacksEvidence(r),
 		}
 		item := ranked{flag: Flag{ID: r.ID}, share: share}
