@@ -491,7 +491,7 @@ func editFront(raw []byte, set codec.Frontmatter) ([]byte, error) {
 			fields[len(fields)-1].end = i + 1
 			continue
 		}
-		if stripped == "---" && !inList {
+		if stripped == "---" {
 			closing = i
 			continue
 		}

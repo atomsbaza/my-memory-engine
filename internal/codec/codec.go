@@ -9,6 +9,7 @@ import (
 	"crypto/sha1"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -123,7 +124,7 @@ func ParseFront(text string) (Frontmatter, string, error) {
 		line := lines[i]
 		stripped := strings.TrimSpace(line)
 
-		if stripped == "---" && pendingKey == "" {
+		if stripped == "---" { // also right after a list or an empty field
 			bodyStart = i + 1
 			break
 		}
@@ -222,7 +223,7 @@ func fmtScalar(v any) string {
 	default:
 		s = fmt.Sprintf("%v", v)
 	}
-	if needsQuote(s) {
+	if needsQuote(s) || strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") { // bare brackets read as a list
 		return `"` + s + `"`
 	}
 	return s
@@ -240,12 +241,41 @@ func pyFloatRepr(v float64) string {
 	return s
 }
 
-func fmtList(items []string) string {
+// dumpList renders one list field: inline when every item reads back as it
+// is, otherwise as a block list, whose items need no separator. Python's
+// dump_front left separators and lone quotes bare, which split or merged the
+// items on the next read; both parsers read either form.
+func dumpList(key string, items []string) []string {
 	parts := make([]string, len(items))
 	for i, x := range items {
-		parts[i] = fmtScalar(x)
+		part, ok := inlineItem(x)
+		if !ok {
+			lines := []string{key + ":"}
+			for _, x := range items {
+				if x == "" || unquote(x) != x {
+					x = `"` + x + `"`
+				}
+				lines = append(lines, "  - "+x)
+			}
+			return lines
+		}
+		parts[i] = part
 	}
-	return "[" + strings.Join(parts, ", ") + "]"
+	return []string{key + ": [" + strings.Join(parts, ", ") + "]"}
+}
+
+// inlineItem returns the first spelling of x that parseInlineList reads back
+// as x without touching the item after it, starting with the Python one.
+func inlineItem(x string) (string, bool) {
+	if x == "" {
+		return `""`, true // the parser drops empty items in any inline spelling
+	}
+	for _, s := range []string{fmtScalar(x), `"` + x + `"`, "'" + x + "'"} {
+		if slices.Equal(parseInlineList("["+s+", next]"), []string{x, "next"}) {
+			return s, true
+		}
+	}
+	return "", false
 }
 
 // DumpFront serialises Frontmatter back to a YAML front-matter block (--- fenced).
@@ -275,21 +305,17 @@ func DumpFront(meta Frontmatter) string {
 			default:
 				items = []string{}
 			}
-			out = append(out, k+": "+fmtList(items))
+			out = append(out, dumpList(k, items)...)
 		} else {
 			switch tv := v.(type) {
 			case []string:
-				var parts []string
-				for _, x := range tv {
-					parts = append(parts, fmtScalar(x))
-				}
-				out = append(out, k+": ["+strings.Join(parts, ", ")+"]")
+				out = append(out, dumpList(k, tv)...)
 			case []any:
-				var parts []string
+				items := make([]string, 0, len(tv))
 				for _, x := range tv {
-					parts = append(parts, fmtScalar(fmt.Sprintf("%v", x)))
+					items = append(items, fmt.Sprintf("%v", x))
 				}
-				out = append(out, k+": ["+strings.Join(parts, ", ")+"]")
+				out = append(out, dumpList(k, items)...)
 			default:
 				out = append(out, k+": "+fmtScalar(v))
 			}
@@ -308,13 +334,13 @@ func DumpFront(meta Frontmatter) string {
 		v := meta[k]
 		switch tv := v.(type) {
 		case []string:
-			out = append(out, k+": "+fmtList(tv))
+			out = append(out, dumpList(k, tv)...)
 		case []any:
 			items := make([]string, 0, len(tv))
 			for _, x := range tv {
 				items = append(items, fmt.Sprintf("%v", x))
 			}
-			out = append(out, k+": "+fmtList(items))
+			out = append(out, dumpList(k, items)...)
 		default:
 			out = append(out, k+": "+fmtScalar(v))
 		}
