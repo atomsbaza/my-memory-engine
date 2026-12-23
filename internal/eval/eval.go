@@ -584,7 +584,7 @@ func gitSHA(root string) string {
 
 func saveBaseline(root string, sc schema.Scoring, m Metrics) error {
 	dir := filepath.Join(root, "eval")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, store.DirPerm); err != nil {
 		return fmt.Errorf("eval: create %s: %w", dir, err)
 	}
 	doc := baselineDoc{
@@ -598,7 +598,7 @@ func saveBaseline(root string, sc schema.Scoring, m Metrics) error {
 		return err
 	}
 	bp := filepath.Join(dir, "baseline.json")
-	if werr := os.WriteFile(bp, append(data, '\n'), 0o644); werr != nil {
+	if werr := os.WriteFile(bp, append(data, '\n'), store.FilePerm); werr != nil {
 		return fmt.Errorf("eval: write %s: %w", bp, werr)
 	}
 	return nil

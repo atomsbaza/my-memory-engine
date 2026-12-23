@@ -96,9 +96,12 @@ func Open(path string) (*Index, error) {
 		return nil, fmt.Errorf("index: refusing to open %s: that file belongs to the Python engine; this engine writes %s (REQ-IDX-01)", path, FileName)
 	}
 	if dir := filepath.Dir(path); dir != "" {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := os.MkdirAll(dir, store.DirPerm); err != nil {
 			return nil, fmt.Errorf("index: create %s: %w", dir, err)
 		}
+	}
+	if err := store.CreatePrivate(path); err != nil {
+		return nil, fmt.Errorf("index: %w", err)
 	}
 	db, err := sql.Open("sqlite", path)
 	if err != nil {

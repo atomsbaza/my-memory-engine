@@ -62,10 +62,10 @@ func tryLockRoot(root string) (unlock func(), ok bool, err error) {
 
 func lockFileEx(root string, flags uintptr) (func(), error) {
 	dir := filepath.Join(root, ".memory")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, DirPerm); err != nil {
 		return nil, fmt.Errorf("store: lock %s: %w", dir, err)
 	}
-	f, err := os.OpenFile(filepath.Join(dir, ".lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	f, err := os.OpenFile(filepath.Join(dir, ".lock"), os.O_CREATE|os.O_RDWR, FilePerm)
 	if err != nil {
 		return nil, fmt.Errorf("store: open %s\\.lock: %w", dir, err)
 	}

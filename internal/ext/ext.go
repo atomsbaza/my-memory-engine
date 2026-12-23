@@ -86,7 +86,7 @@ func LoadConfig(home string) (Config, error) {
 // SaveConfig writes external.json atomically.
 func SaveConfig(home string, cfg Config) error {
 	p := ConfigPath(home)
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p), store.DirPerm); err != nil {
 		return fmt.Errorf("ext: mkdir config: %w", err)
 	}
 	data, err := json.MarshalIndent(cfg, "", "  ")
@@ -95,7 +95,7 @@ func SaveConfig(home string, cfg Config) error {
 	}
 	data = append(data, '\n')
 	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	if err := os.WriteFile(tmp, data, store.FilePerm); err != nil {
 		return fmt.Errorf("ext: write temp config: %w", err)
 	}
 	if err := os.Rename(tmp, p); err != nil {
@@ -229,8 +229,11 @@ func chunkMarkdown(vault, relPath, raw string) []chunk {
 
 func openDB(home string) (*sql.DB, error) {
 	p := IndexPath(home)
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p), store.DirPerm); err != nil {
 		return nil, fmt.Errorf("ext: mkdir index: %w", err)
+	}
+	if err := store.CreatePrivate(p); err != nil {
+		return nil, fmt.Errorf("ext: %w", err)
 	}
 	db, err := sql.Open("sqlite", p)
 	if err != nil {

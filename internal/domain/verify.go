@@ -128,7 +128,16 @@ func Verify(root string) (problems, warnings []string, err error) {
 	}
 
 	for _, b := range rep.Broken {
-		problems = append(problems, fmt.Sprintf("%s: ไม่มี frontmatter", b.Rel))
+		what := "ไม่มี frontmatter"
+		switch b.Problem {
+		case store.ProblemSymlink:
+			what = "เป็น symlink — mem อ่านเฉพาะไฟล์จริงใน memory home"
+		case store.ProblemOutside:
+			what = "โฟลเดอร์ layer อยู่นอก memory home"
+		case store.ProblemSpecialFile:
+			what = "ไม่ใช่ไฟล์ปกติ"
+		}
+		problems = append(problems, fmt.Sprintf("%s: %s", b.Rel, what))
 	}
 	for _, r := range recs {
 		for _, k := range sch.Required {

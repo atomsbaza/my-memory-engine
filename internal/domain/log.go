@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/atomsbaza/my-memory-engine/internal/store"
 )
 
 // RecallLogRel is the append-only injection/usage log (Python log_event):
@@ -18,14 +20,14 @@ const RecallLogRel = "ops/recall-log.jsonl"
 // LogEvent appends one JSONL row to ops/recall-log.jsonl under root.
 func LogEvent(root string, row map[string]any) error {
 	path := filepath.Join(root, filepath.FromSlash(RecallLogRel))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), store.DirPerm); err != nil {
 		return fmt.Errorf("recall log: %w", err)
 	}
 	data, err := json.Marshal(row)
 	if err != nil {
 		return fmt.Errorf("recall log: %w", err)
 	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, store.FilePerm)
 	if err != nil {
 		return fmt.Errorf("recall log: %w", err)
 	}

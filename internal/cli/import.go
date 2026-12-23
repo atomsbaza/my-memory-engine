@@ -205,7 +205,7 @@ func cmdImport(e *Env, c command, argv []string) int {
 			rel = "lessons/" + codec.FilenameN("lesson", created, title, 2)
 			target = filepath.Join(root, filepath.FromSlash(rel))
 		}
-		if merr := os.MkdirAll(filepath.Dir(target), 0o755); merr != nil {
+		if merr := os.MkdirAll(filepath.Dir(target), store.DirPerm); merr != nil {
 			return e.fail(merr)
 		}
 		if werr := store.AtomicWrite(target, []byte(codec.DumpFront(fm)+"\n"+body)); werr != nil {

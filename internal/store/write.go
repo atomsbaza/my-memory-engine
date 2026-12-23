@@ -32,10 +32,11 @@ var afterTempWrite func(tmpPath, destPath string) error
 // AtomicWrite writes content to path atomically: a temp file in the same
 // directory is written, fsynced and then renamed over the destination. A
 // crash at any point leaves either the previous bytes or the new bytes at
-// path — never a partial write.
+// path — never a partial write. An existing file keeps its permission bits; a
+// new one is readable by its owner only.
 func AtomicWrite(path string, content []byte) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, DirPerm); err != nil {
 		return fmt.Errorf("store: atomic write %s: %w", path, err)
 	}
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-")
@@ -61,9 +62,13 @@ func AtomicWrite(path string, content []byte) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("store: atomic write %s: close temp: %w", path, err)
 	}
-	// Records are plain markdown in a shared repo: match the usual 0644
-	// (CreateTemp creates 0600).
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
+	mode := FilePerm
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("store: atomic write %s: %w", path, err)
+	}
+	if err := os.Chmod(tmp.Name(), mode); err != nil {
 		return fmt.Errorf("store: atomic write %s: chmod temp: %w", path, err)
 	}
 	if afterTempWrite != nil {
@@ -220,7 +225,7 @@ func WriteRecordWith(root string, rec Record, o WriteOptions) (WriteResult, erro
 		rel = def.Dir + "/" + codec.FilenameN(layer, strField(fm, "created"), title, n)
 		path = filepath.Join(root, filepath.FromSlash(rel))
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), DirPerm); err != nil {
 		return WriteResult{}, fmt.Errorf("store: write %s: %w", rel, err)
 	}
 
@@ -394,11 +399,11 @@ func appendRuntimeLog(root, rel string, reason error) error {
 // the timestamp/prefix so each writer keeps its own line shape.
 func LogRuntime(root, line string) error {
 	dir := filepath.Join(root, ".memory")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, DirPerm); err != nil {
 		return fmt.Errorf("create %s: %w", dir, err)
 	}
 	f, err := os.OpenFile(filepath.Join(root, filepath.FromSlash(runtimeLogName)),
-		os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+		os.O_APPEND|os.O_CREATE|os.O_WRONLY, FilePerm)
 	if err != nil {
 		return fmt.Errorf("open runtime log: %w", err)
 	}

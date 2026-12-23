@@ -125,10 +125,20 @@ func promotionScan(e *Env, notify bool) int {
 	// cross-reference; unreadable files are skipped, never fatal.
 	var failToks []map[string]bool
 	fdir := filepath.Join(root, "ops", "failures")
-	entries, derr := os.ReadDir(fdir)
+	home, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return e.fail(fmt.Errorf("domain: promote --scan: %w", err))
+	}
+	var entries []os.DirEntry
+	var derr error
+	if problem := store.DirProblem(home, fdir); problem != "" {
+		fmt.Fprintf(e.Stderr, "promote --scan: ข้าม %s (ไม่นับ cross-ref): %s\n", relPath(root, fdir), problem)
+	} else {
+		entries, derr = os.ReadDir(fdir)
+	}
 	if derr == nil {
 		for _, en := range entries { // ReadDir returns sorted names = glob order
-			if en.IsDir() || !strings.HasSuffix(en.Name(), ".md") {
+			if en.IsDir() || en.Type()&os.ModeSymlink != 0 || !strings.HasSuffix(en.Name(), ".md") {
 				continue
 			}
 			data, ferr := os.ReadFile(filepath.Join(fdir, en.Name()))
@@ -257,10 +267,10 @@ func promotionScan(e *Env, notify bool) int {
 		{out, content},
 		{hashPath, digest + "\n"},
 	} {
-		if merr := os.MkdirAll(filepath.Dir(w.path), 0o755); merr != nil {
+		if merr := os.MkdirAll(filepath.Dir(w.path), store.DirPerm); merr != nil {
 			return e.fail(fmt.Errorf("เขียน %s ไม่ได้: %s", relPath(root, w.path), clipErr(merr)))
 		}
-		if werr := os.WriteFile(w.path, []byte(w.data), 0o644); werr != nil {
+		if werr := os.WriteFile(w.path, []byte(w.data), store.FilePerm); werr != nil {
 			return e.fail(fmt.Errorf("เขียน %s ไม่ได้: %s", relPath(root, w.path), clipErr(werr)))
 		}
 	}
