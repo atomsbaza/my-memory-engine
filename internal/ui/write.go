@@ -304,9 +304,9 @@ func (s *Server) postRecall(w http.ResponseWriter, r *http.Request) (any, error)
 	// The near misses, from a second selection that can only see what the
 	// client may see.
 	hidden := hiddenIDs(sel.Records)
-	visible := make([]store.Record, len(sel.Records))
+	visible := domain.WithoutPrivate(sel.Records) // the hook never picks those
 	byID := map[string]store.Record{}
-	for i, rec := range sel.Records {
+	for i, rec := range visible {
 		visible[i] = redact(rec)
 		byID[rec.ID] = rec
 	}

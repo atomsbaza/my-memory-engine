@@ -13,12 +13,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- The `user-prompt` hook's selection is now one function shared with the Recall Inspector; the hook behaves as before.
+- The `user-prompt` hook's selection is now one function shared with the Recall Inspector; apart from the private-record rule below, the hook behaves as before.
 - `mem init` ignores `ops/recall-log.jsonl`, which holds prompt excerpts.
+- **Private records are no longer injected** by the `session-start` and `user-prompt` hooks, nor written into agent files by `mem render`. This covers `sensitivity: private`, an unknown marking and an AGE body. `mem search`, `mem show`, `mem context` and the MCP tools still return them.
+- The `ollama` embedder accepts loopback addresses only, like `openai-local`, and neither follows redirects. A remote `base_url` that worked before now fails with an error; the hook then recalls without embeddings.
 
 ### Fixed
 
 - Concurrent writes: touch and supersede re-read records under the store lock, so they no longer revert a newer change. Restart long-running agents and MCP servers after upgrading.
+- Rewriting a record (`mem cite`, `outcome`, `review`, `supersede`, `archive`, `import`) no longer splits list items that contain commas, or merges items after a lone quote. A title in square brackets stays a title.
+- Front matter that ends with a block list or an empty field is read instead of being ignored.
 - The `user-prompt` hook no longer crashes when the embedding model does not match the index; it recalls without the dense stream.
 
 ## [0.6.0] - 2026-12-05

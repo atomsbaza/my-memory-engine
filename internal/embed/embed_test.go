@@ -6,6 +6,7 @@ package embed
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"net"
 	"net/http"
@@ -273,3 +274,46 @@ func TestOpenAILocalEmbedOutOfOrderAndGuards(t *testing.T) {
 		t.Fatalf("remote URL error = %v, want loopback refusal", err)
 	}
 }
+
+// A synced taxonomy.json must not be able to point the embedder, and with it
+// every prompt, at another machine.
+func TestProvidersNeverLeaveTheMachine(t *testing.T) {
+	var mu sync.Mutex
+	var hosts []string
+	transport := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		mu.Lock()
+		hosts = append(hosts, r.URL.Host)
+		mu.Unlock()
+		if r.URL.Hostname() == "127.0.0.1" { // a local server that points elsewhere
+			return &http.Response{
+				StatusCode: http.StatusTemporaryRedirect, Request: r, Body: http.NoBody,
+				Header: http.Header{"Location": {"http://embed.example.invalid/api/embed"}},
+			}, nil
+		}
+		return nil, errors.New("a request left the machine")
+	})
+	real := http.DefaultTransport
+	http.DefaultTransport = transport
+	t.Cleanup(func() { http.DefaultTransport = real })
+
+	for _, provider := range []string{ModeOllama, ModeOpenAILocal} {
+		for _, base := range []string{
+			"http://embed.example.invalid:11434", "http://192.0.2.7:11434", "http://127.0.0.1.example.invalid",
+			"http://127.0.0.1@example.invalid", "http://127.0.0.1:11434",
+		} {
+			p := NewFromConfig(schema.EmbeddingConfig{Provider: provider, BaseURL: base, Model: "m"})
+			if _, err := p.Embed(context.Background(), []string{"secret prompt"}); err == nil {
+				t.Errorf("%s at %s: want an error", provider, base)
+			}
+		}
+	}
+	for _, host := range hosts {
+		if host != "127.0.0.1:11434" {
+			t.Errorf("a request went to %s", host)
+		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

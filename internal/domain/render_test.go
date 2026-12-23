@@ -368,3 +368,15 @@ func tail(s string, n int) string {
 	}
 	return s
 }
+
+func TestRenderBlockLeavesPrivateRulesOut(t *testing.T) {
+	rule := func(id, sensitivity, body string) store.Record {
+		return store.Record{ID: id, Layer: "rule", Status: "active", Sensitivity: sensitivity, Rel: "rules/" + id + ".md",
+			Body: body, Front: map[string]any{"title": id, "sensitivity": sensitivity}}
+	}
+	out := RenderBlock(t.TempDir(), []store.Record{rule("rule.a", "internal", "open rule"), rule("rule.b", "private", "hidden rule")},
+		AgentDef{Mode: "full"}, 5000)
+	if !strings.Contains(out, "open rule") || strings.Contains(out, "hidden rule") || strings.Contains(out, "rule.b") {
+		t.Errorf("block:\n%s", out)
+	}
+}

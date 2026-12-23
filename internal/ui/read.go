@@ -364,7 +364,7 @@ func (s *Server) getRecord(_ http.ResponseWriter, r *http.Request) (any, error) 
 	out := detailView{
 		recordView: view(rec, snap.stats),
 		BodyHidden: isHidden(rec),
-		Revealable: isPrivate(rec) && rec.Sensitivity != "quarantine",
+		Revealable: domain.IsPrivate(rec) && rec.Sensitivity != "quarantine",
 		Front:      extraFront(redact(rec)),
 		Reasons:    snap.reasons(rec.ID),
 		Supersedes: []linkView{},

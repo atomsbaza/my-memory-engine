@@ -71,6 +71,7 @@ type contextRequest struct {
 	PackMode     string
 	AsOf         string
 	WithExternal bool
+	Unasked      bool // injected by a hook: private records stay out
 }
 
 // contextText renders the memory block for one scope. It returns the rendered
@@ -80,6 +81,9 @@ func (e *Env) contextText(root string, o contextRequest) (string, []store.Record
 	recs, err := e.scan(root)
 	if err != nil {
 		return "", nil, err
+	}
+	if o.Unasked {
+		recs = domain.WithoutPrivate(recs)
 	}
 	sch, err := e.schemaOf(root)
 	if err != nil {

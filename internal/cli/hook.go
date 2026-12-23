@@ -104,7 +104,7 @@ func (h hookEngine) Context(call hook.Call) (string, error) {
 	if budget == 0 {
 		budget = hook.BudgetSessionStart
 	}
-	text, touched, err := e.contextText(root, contextRequest{Scope: call.Scope, Query: call.Query, Budget: budget})
+	text, touched, err := e.contextText(root, contextRequest{Scope: call.Scope, Query: call.Query, Budget: budget, Unasked: true})
 	if err != nil {
 		return "", err
 	}
@@ -181,7 +181,7 @@ func (h hookEngine) Recall(call hook.Call) (string, error) {
 
 // recallRun is one user-prompt selection.
 type recallRun struct {
-	records []store.Record
+	records []store.Record          // the whole store, private records included
 	options domain.RetrievalOptions // exactly what picked was selected with
 	picked  []domain.ScoredRecord
 	close   func() // releases the index; never nil on success
@@ -250,7 +250,7 @@ func (e *Env) selectRecall(root, query, scope string, logf func(string), denseAl
 		LoadEdges: loadEdges,
 		Indexed:   fts != nil,
 	}
-	picked, err := domain.PickForQuery(recs, options)
+	picked, err := domain.PickForQuery(domain.WithoutPrivate(recs), options)
 	if err != nil {
 		release()
 		return recallRun{}, err

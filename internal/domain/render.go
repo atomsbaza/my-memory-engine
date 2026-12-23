@@ -373,7 +373,7 @@ func RenderBlock(root string, recs []store.Record, agent AgentDef, rulesBudget i
 	usage := fmt.Sprintf(usageTemplate, membin, writeCmd)
 
 	var rules []store.Record
-	for _, r := range recs {
+	for _, r := range WithoutPrivate(recs) {
 		if r.Layer == "rule" && r.Status == "active" && r.Sensitivity != "quarantine" {
 			rules = append(rules, r)
 		}

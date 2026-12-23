@@ -23,6 +23,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/atomsbaza/my-memory-engine/internal/embed"
 )
 
 type lockedBuffer struct {
@@ -491,10 +493,20 @@ func TestUIRecallEmbeddings(t *testing.T) {
 		t.Error("a dense failure changed the home")
 	}
 
-	// A remote embedder is never contacted by the inspector.
+	// A remote embedder cannot be configured, and one that a synced store
+	// brings in is contacted by neither the inspector nor the hook.
 	code, out, stderr := runHome(t, home, "", "embed", "set", "ollama", "--base-url", "http://embed.example.invalid:11434", "--model", "fake")
-	mustCode(t, ExitOK, code, out, stderr, "embed set remote")
+	mustCode(t, ExitGuard, code, out, stderr, "embed set remote")
+	remote := embed.Config{Provider: embed.ModeOllama, BaseURL: "http://embed.example.invalid:11434", Model: "fake"}
+	if err := writeEmbeddingBlock(filepath.Join(home, "schema", "taxonomy.json"), &remote); err != nil {
+		t.Fatal(err)
+	}
 	sent := recordHosts(t)
+	code, out, stderr = runHome(t, home, "", "hook", "--event", "user-prompt", "--query", "alpha bravo charlie")
+	mustCode(t, ExitOK, code, out, stderr, "hook with a remote embedder")
+	if !strings.Contains(out, "[id: ") {
+		t.Errorf("the hook recalled nothing without the dense stream: %q", out)
+	}
 	if got := u.recall("alpha bravo charlie", ""); got["dense"] != "skipped_remote" {
 		t.Errorf("remote embedder: dense = %v", got["dense"])
 	}

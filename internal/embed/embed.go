@@ -124,7 +124,7 @@ func NewOllama(baseURL, model string) *Ollama {
 	return &Ollama{
 		baseURL: baseURL,
 		model:   model,
-		client:  &http.Client{Timeout: RequestTimeout},
+		client:  loopbackClient(),
 	}
 }
 
@@ -160,6 +160,9 @@ type embedResponse struct {
 // per text, in order. A connection failure returns an actionable error; a
 // malformed or ragged response is a hard error, never silently truncated.
 func (o *Ollama) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	if err := ValidateLoopbackURL(o.baseURL); err != nil {
+		return nil, err
+	}
 	if len(texts) == 0 {
 		return nil, nil
 	}
@@ -229,8 +232,19 @@ func (o *Ollama) netError(err error) error {
 }
 
 // ---------------------------------------------------------------------------
-// OpenAI-compatible local provider (loopback-only, NFR-NET-01)
+// Loopback only (NFR-NET-01)
 // ---------------------------------------------------------------------------
+
+// loopbackClient never follows a redirect: a 307 would resend the texts to
+// wherever it points.
+func loopbackClient() *http.Client {
+	return &http.Client{
+		Timeout: RequestTimeout,
+		CheckRedirect: func(req *http.Request, _ []*http.Request) error {
+			return fmt.Errorf("embed: ไม่ตาม redirect ไปที่ %s", req.URL.Host)
+		},
+	}
+}
 
 // ValidateLoopbackURL enforces NFR-NET-01: local embedders may talk only to
 // http/https endpoints on localhost or a loopback IP (127.0.0.0/8, ::1).
@@ -255,6 +269,10 @@ func ValidateLoopbackURL(rawURL string) error {
 	return fmt.Errorf("embed: ไม่อนุญาต base_url ภายนอกเครื่อง %q (NFR-NET-01 อนุญาตเฉพาะ localhost / loopback เท่านั้น)", rawURL)
 }
 
+// ---------------------------------------------------------------------------
+// OpenAI-compatible local provider
+// ---------------------------------------------------------------------------
+
 // OpenAILocal embeds texts via a loopback OpenAI-compatible /v1/embeddings server
 // (e.g. LM Studio, llama-server, vLLM).
 type OpenAILocal struct {
@@ -276,7 +294,7 @@ func NewOpenAILocal(baseURL, model string) *OpenAILocal {
 	return &OpenAILocal{
 		baseURL: baseURL,
 		model:   model,
-		client:  &http.Client{Timeout: RequestTimeout},
+		client:  loopbackClient(),
 	}
 }
 
