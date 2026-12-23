@@ -1,6 +1,6 @@
 # `mem ui` — local web inspector and curator
 
-Status: reviewed 2026-12-23 (GO WITH CHANGES; the changes are folded in). Target: next minor after v0.6.0.
+Status: reviewed 2026-12-23 (GO WITH CHANGES; the changes are folded in). Phase 1 released in v0.7.0; phase 2 is planned.
 
 Delivery is in two phases. **Phase 1:** Inbox, Browse, Record detail, Recall Inspector, store name and sync *status*. **Phase 2:** the Import / Export screen and the Sync button (sections marked P2). Phase 1 ships no dead navigation: P2 controls are absent until P2 lands.
 

@@ -59,10 +59,10 @@ go build -o bin/mem ./cmd/mem                  # engine
 go build -o bin/mem-install ./cmd/mem-install  # harness installer
 go test ./...                                  # full test suite
 
-./bin/mem --version                            # mem version 0.6.0
+./bin/mem --version                            # mem version 0.7.0
 ```
 
-Current release: **v0.6.0** (see [CHANGELOG.md](CHANGELOG.md) and git tags). No runtime dependencies beyond `git` (used only for commits and explicit `mem sync`).
+Current release: **v0.7.0** (see [CHANGELOG.md](CHANGELOG.md) and git tags). No runtime dependencies beyond `git` (used only for commits and explicit `mem sync`).
 
 ## Usage
 

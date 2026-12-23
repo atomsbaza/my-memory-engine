@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+
 ### Added
 
 - **`mem ui`** (33rd CLI command): a local web inspector and curator on `127.0.0.1`. Inbox of records worth reviewing, Browse, record detail with git history, keep / cite / archive / supersede / change scope with undo, and a Recall Inspector that runs the hook's own selection. The link carries a single-use 60-second code (press Enter for a new one); private records stay hidden until revealed and quarantined ones are never shown. No new module dependency.
@@ -19,14 +21,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Owner-only files.** What the engine creates in a memory home is now `0600` (directories `0700`), and rewriting a file keeps its mode instead of forcing `0644`. This also holds for agent configs edited by `mem-install`. Files that exist already, or that git creates, keep their modes: `mem doctor` notes a home other users can open and suggests `chmod 700`.
 - **Symlinks are not records.** A symlink or a pipe in a layer directory, and a layer directory that leads outside the home, is reported by `mem verify` and `mem doctor` instead of being read. `mem promote --scan` skips a linked `ops/failures` and says so. A synced store can no longer pull another file of the machine into search results or prompts.
 - The `ollama` embedder accepts loopback addresses only, like `openai-local`, and neither follows redirects. A remote `base_url` that worked before now fails with an error; the hook then recalls without embeddings.
+- Restart long-running agents and MCP servers after upgrading; a running process keeps the old behaviour.
 
 ### Fixed
 
-- Concurrent writes: touch and supersede re-read records under the store lock, so they no longer revert a newer change. Restart long-running agents and MCP servers after upgrading.
+- Concurrent writes: touch and supersede re-read records under the store lock, so they no longer revert a newer change.
 - Rewriting a record (`mem cite`, `outcome`, `review`, `supersede`, `archive`, `import`) no longer splits list items that contain commas, or merges items after a lone quote. A title in square brackets stays a title.
 - Front matter that ends with a block list or an empty field is read instead of being ignored.
 - Day counts follow the local calendar in every timezone: a record no longer expires a day early west of UTC, `mem stale` and the ages in `mem ui` are no longer a day short east of it, and a clock change does not shift the recency score.
 - The `user-prompt` hook no longer crashes when the embedding model does not match the index; it recalls without the dense stream.
+- CI: `tools/hygiene-gate.sh --self-test` works with GNU `mktemp` and stops if it cannot create a temporary directory, and two tests no longer assume Unix behaviour on Windows.
 
 ## [0.6.0] - 2026-12-05
 
